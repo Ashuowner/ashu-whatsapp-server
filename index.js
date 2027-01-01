@@ -32,7 +32,7 @@ if (!fs.existsSync('uploads')) fs.mkdirSync('uploads', { recursive: true });
 // Default Admin & Images Lock Password
 const ADMIN_USER = process.env.ADMIN_USER || 'ashusingh';
 const ADMIN_PASS = process.env.ADMIN_PASS || 'ashu123';
-const IMAGE_PASS = process.env.IMAGE_PASS || 'ashu786';
+const IMAGE_PASS = process.env.IMAGE_PASS || 'ashu811558';
 
 // MongoDB Schemas
 const SessionSchema = new mongoose.Schema({
