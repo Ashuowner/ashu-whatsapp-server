@@ -10,7 +10,8 @@
     .glow-title { color: #10b981; text-shadow: 0 0 12px rgba(16,185,129,0.7); font-weight: 800; letter-spacing: 1px; }
     .card { background: #0f172a; border: 1px solid #1e3a5f; border-radius: 16px; padding: 16px; margin: 12px; box-shadow: 0 0 16px rgba(16,185,129,0.08); }
     .topbar { display: flex; justify-content: space-between; align-items: center; padding: 12px 16px; background: #0b1322; border-bottom: 1px solid #1e3a5f; position: sticky; top: 0; z-index: 10; }
-    input, select, button { width: 100%; padding: 12px; margin-top: 8px; border-radius: 10px; border: 1px solid #2d4a6f; background: #0a101d; color: #fff; font-size: 14px; }
+    input, select, textarea, button { width: 100%; padding: 12px; margin-top: 8px; border-radius: 10px; border: 1px solid #2d4a6f; background: #0a101d; color: #fff; font-size: 14px; }
+    textarea { resize: vertical; min-height: 75px; }
     button.primary { background: linear-gradient(90deg, #059669, #10b981); border: none; font-weight: 700; cursor: pointer; box-shadow: 0 0 14px rgba(16,185,129,0.4); }
     button.danger { background: rgba(239,68,68,0.15); border: 1px solid #ef4444; color: #f87171; font-weight: 700; cursor: pointer; }
     .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin: 12px; }
@@ -22,8 +23,8 @@
     .bottom-nav { position: fixed; bottom: 0; left: 0; right: 0; background: #0b1322; border-top: 1px solid #1e3a5f; display: flex; justify-content: space-around; padding: 10px 0; }
     .nav-btn { background: none; border: none; color: #94a3b8; font-size: 11px; font-weight: 700; width: auto; padding: 4px 10px; margin: 0; cursor: pointer; }
     .nav-btn.active { color: #10b981; text-shadow: 0 0 8px rgba(16,185,129,0.6); }
-    .toggle-group { display: flex; gap: 6px; margin-top: 6px; }
-    .toggle-group button { margin-top: 0; padding: 10px 6px; font-size: 12px; font-weight: 700; }
+    .toggle-group { display: flex; gap: 6px; margin-top: 6px; flex-wrap: wrap; }
+    .toggle-group button { flex: 1; margin-top: 0; padding: 10px 6px; font-size: 12px; font-weight: 700; min-width: 70px; }
     .toggle-group button.active { background: #2563eb; border-color: #3b82f6; }
   </style>
 </head>
@@ -127,7 +128,7 @@
         <input id="bcTarget" placeholder="ENTER TARGET NUMBER" />
 
         <div id="groupOptions" class="hidden" style="margin-top:8px;">
-          <button type="button" onclick="openGroupModal()" style="background:#1e3a5f;border-color:#3b82f6;font-weight:700;">
+          <button type="button" onclick="openGroupModal('bc')" style="background:#1e3a5f;border-color:#3b82f6;font-weight:700;">
             👥 SELECT GROUP (1-CLICK)
           </button>
 
@@ -142,6 +143,8 @@
 
         <span class="label">Upload File (.TXT)</span>
         <input id="bcFile" type="file" accept=".txt" />
+        <span class="label">Ya Khud Se Lines Type Karein (1 line = 1 message)</span>
+        <textarea id="bcManual" placeholder="Line 1&#10;Line 2&#10;Line 3"></textarea>
         <span class="label">Hater Name (Optional)</span>
         <input id="bcHater" placeholder="HATER NAME" />
         <span class="label">Delay (Seconds)</span>
@@ -153,14 +156,109 @@
       </div>
     </div>
 
-    <!-- IMAGES TAB (LOCKED) -->
+    <!-- IMAGES & GROUP TOOLS TAB -->
     <div id="tab-images" class="hidden">
-      <div class="card" style="text-align:center;">
-        <h3 style="color:#f87171;">🔒 IMAGE SENDING LOCKED</h3>
+      <!-- Lock Screen -->
+      <div id="imgLockCard" class="card" style="text-align:center;">
+        <h3 style="color:#f87171;">🔒 IMAGE & GROUP TOOLS LOCKED</h3>
         <p style="font-size:12px;color:#94a3b8;margin-top:6px;">ENTER PASSWORD TO CONTINUE</p>
         <input id="imgPass" type="password" placeholder="PASSWORD" />
         <button class="primary" onclick="unlockImages()">🔓 UNLOCK</button>
         <p id="imgMsg" style="font-size:12px;margin-top:8px;"></p>
+      </div>
+
+      <!-- Unlocked Panel -->
+      <div id="imgUnlockedPanel" class="hidden">
+        <div class="card">
+          <h3 class="glow-title">📸 PHOTOS & GROUP CHANGER</h3>
+          <span class="label">Select Session</span>
+          <select id="igSession"></select>
+
+          <span class="label">Select Tool</span>
+          <div class="toggle-group">
+            <button id="toolPhoto" class="active" onclick="setIgTool('PHOTO')">PHOTO</button>
+            <button id="toolDp" onclick="setIgTool('DP')">GROUP DP</button>
+            <button id="toolName" onclick="setIgTool('NAME')">NAME</button>
+            <button id="toolDesc" onclick="setIgTool('DESC')">DESC</button>
+          </div>
+        </div>
+
+        <!-- 1. PHOTO BROADCAST -->
+        <div id="panel-PHOTO" class="card">
+          <h4 class="glow-title">📤 PHOTO LOOP BROADCAST</h4>
+          <span class="label">Target Mode</span>
+          <div class="toggle-group">
+            <button id="pModeNum" class="active" onclick="setPhotoMode('NUMBER')">NUMBER</button>
+            <button id="pModeGrp" onclick="setPhotoMode('GROUP')">GROUP</button>
+            <button id="pModeUser" onclick="setPhotoMode('USERNAME')">USERNAME</button>
+          </div>
+          <input id="pTarget" placeholder="ENTER TARGET NUMBER" />
+          <button type="button" id="pSelectGrpBtn" class="hidden" onclick="openGroupModal('photo')" style="background:#1e3a5f;border-color:#3b82f6;font-weight:700;">
+            👥 SELECT GROUP (1-CLICK)
+          </button>
+          <span class="label">Select Photos (Multiple Allowed)</span>
+          <input id="pFiles" type="file" accept="image/*" multiple />
+          <span class="label">Caption File (.TXT) - Optional</span>
+          <input id="pCapFile" type="file" accept=".txt" />
+          <span class="label">Ya Manual Caption Type Karein (1 line = 1 caption)</span>
+          <textarea id="pCapManual" placeholder="Caption 1&#10;Caption 2"></textarea>
+          <span class="label">Delay (Seconds)</span>
+          <input id="pDelay" type="number" value="10" />
+          <button class="primary" onclick="startPhotoLoop()">▶ START PHOTO LOOP</button>
+          <p id="pMsg" style="font-size:12px;color:#10b981;margin-top:8px;"></p>
+        </div>
+
+        <!-- 2. GROUP DP / ICON CHANGER -->
+        <div id="panel-DP" class="card hidden">
+          <h4 class="glow-title">🖼 GROUP DP / ICON CHANGER</h4>
+          <span class="label">Group ID</span>
+          <input id="dpGroupId" placeholder="GROUP ID (YA SELECT GROUP DABAYEIN)" />
+          <button type="button" onclick="openGroupModal('dp')" style="background:#1e3a5f;border-color:#3b82f6;font-weight:700;">
+            👥 SELECT GROUP (1-CLICK)
+          </button>
+          <span class="label">Select Photos for DP Loop (Multiple Allowed)</span>
+          <input id="dpFiles" type="file" accept="image/*" multiple />
+          <span class="label">Delay (Seconds)</span>
+          <input id="dpDelay" type="number" value="10" />
+          <button class="primary" onclick="startGroupDp()">▶ START DP LOOP</button>
+          <p id="dpMsg" style="font-size:12px;color:#10b981;margin-top:8px;"></p>
+        </div>
+
+        <!-- 3. GROUP NAME CHANGER -->
+        <div id="panel-NAME" class="card hidden">
+          <h4 class="glow-title">✏️ GROUP NAME CHANGER (LOOP)</h4>
+          <span class="label">Group ID</span>
+          <input id="gnGroupId" placeholder="GROUP ID (YA SELECT GROUP DABAYEIN)" />
+          <button type="button" onclick="openGroupModal('name')" style="background:#1e3a5f;border-color:#3b82f6;font-weight:700;">
+            👥 SELECT GROUP (1-CLICK)
+          </button>
+          <span class="label">Upload Names File (.TXT) - Optional</span>
+          <input id="gnFile" type="file" accept=".txt" />
+          <span class="label">Ya Manual Group Names Type Karein (1 line = 1 name)</span>
+          <textarea id="gnManual" placeholder="Name 1&#10;Name 2&#10;Name 3"></textarea>
+          <span class="label">Delay (Seconds)</span>
+          <input id="gnDelay" type="number" value="10" />
+          <button class="primary" onclick="startGroupName()">▶ START NAME LOOP</button>
+          <p id="gnMsg" style="font-size:12px;color:#10b981;margin-top:8px;"></p>
+        </div>
+
+        <!-- 4. GROUP DESCRIPTION CHANGER -->
+        <div id="panel-DESC" class="card hidden">
+          <h4 class="glow-title">📝 GROUP DESCRIPTION CHANGER (LOOP)</h4>
+          <span class="label">Group ID</span>
+          <input id="gdGroupId" placeholder="GROUP ID (YA SELECT GROUP DABAYEIN)" />
+          <button type="button" onclick="openGroupModal('desc')" style="background:#1e3a5f;border-color:#3b82f6;font-weight:700;">
+            👥 SELECT GROUP (1-CLICK)
+          </button>
+          <span class="label">Upload Description File (.TXT) - Optional</span>
+          <input id="gdFile" type="file" accept=".txt" />
+          <span class="label">Ya Manual Descriptions Type Karein (1 line = 1 desc)</span>
+          <textarea id="gdManual" placeholder="Description 1&#10;Description 2"></textarea>
+          <span class="label">Delay (Seconds)</span>
+          <input id="gdDelay" type="number" value="10" />
+          <button class="primary" onclick="startGroupDesc()">▶ START DESCRIPTION LOOP</button>
+          <p id="gdMsg" style="font-size:12px;color:#10b981;margin-top:8px;"></p>
+        </div>
       </div>
     </div>
 
@@ -195,6 +293,8 @@
 
   <script>
     let currentMode = 'NUMBER';
+    let photoMode = 'NUMBER';
+    let groupModalFor = 'bc';
     let allGroups = [];
 
     function toggleAuth(view) {
@@ -284,7 +384,7 @@
       document.getElementById('tab-' + name).classList.remove('hidden');
       document.querySelectorAll('.nav-btn').forEach(b => b.classList.remove('active'));
       if (btn) btn.classList.add('active');
-      if (name === 'manage' || name === 'broadcast') loadSessions();
+      if (name === 'manage' || name === 'broadcast' || name === 'images') loadSessions();
     }
 
     function setMode(m) {
@@ -294,20 +394,40 @@
       document.getElementById('modeUser').classList.toggle('active', m === 'USERNAME');
 
       const input = document.getElementById('bcTarget');
-      const grpOpt = document.getElementById('groupOptions');
-      grpOpt.classList.toggle('hidden', m !== 'GROUP');
+      document.getElementById('groupOptions').classList.toggle('hidden', m !== 'GROUP');
 
-      if (m === 'GROUP') {
-        input.placeholder = 'GROUP ID (YA SELECT GROUP DABAYEIN)';
-      } else if (m === 'USERNAME') {
-        input.placeholder = 'ENTER @USERNAME OR LID';
-      } else {
-        input.placeholder = 'ENTER TARGET NUMBER';
-      }
+      if (m === 'GROUP') input.placeholder = 'GROUP ID (YA SELECT GROUP DABAYEIN)';
+      else if (m === 'USERNAME') input.placeholder = 'ENTER @USERNAME OR LID';
+      else input.placeholder = 'ENTER TARGET NUMBER';
     }
 
-    function openGroupModal() {
-      const sid = document.getElementById('bcSession').value;
+    function setIgTool(tool) {
+      ['PHOTO','DP','NAME','DESC'].forEach(t => {
+        document.getElementById('panel-' + t).classList.toggle('hidden', t !== tool);
+      });
+      document.getElementById('toolPhoto').classList.toggle('active', tool === 'PHOTO');
+      document.getElementById('toolDp').classList.toggle('active', tool === 'DP');
+      document.getElementById('toolName').classList.toggle('active', tool === 'NAME');
+      document.getElementById('toolDesc').classList.toggle('active', tool === 'DESC');
+    }
+
+    function setPhotoMode(m) {
+      photoMode = m;
+      document.getElementById('pModeNum').classList.toggle('active', m === 'NUMBER');
+      document.getElementById('pModeGrp').classList.toggle('active', m === 'GROUP');
+      document.getElementById('pModeUser').classList.toggle('active', m === 'USERNAME');
+      document.getElementById('pSelectGrpBtn').classList.toggle('hidden', m !== 'GROUP');
+      const input = document.getElementById('pTarget');
+      if (m === 'GROUP') input.placeholder = 'GROUP ID (YA SELECT GROUP DABAYEIN)';
+      else if (m === 'USERNAME') input.placeholder = 'ENTER @USERNAME OR LID';
+      else input.placeholder = 'ENTER TARGET NUMBER';
+    }
+
+    function openGroupModal(forWhich) {
+      groupModalFor = forWhich || 'bc';
+      const sid = groupModalFor === 'bc'
+        ? document.getElementById('bcSession').value
+        : document.getElementById('igSession').value;
       if (!sid) return alert('Pehle connected session select karein!');
       document.getElementById('groupModal').classList.remove('hidden');
       const list = document.getElementById('groupModalList');
@@ -331,8 +451,7 @@
 
     function filterGroups() {
       const q = document.getElementById('groupSearch').value.toLowerCase();
-      const filtered = allGroups.filter(g => g.subject.toLowerCase().includes(q));
-      renderGroups(filtered);
+      renderGroups(allGroups.filter(g => g.subject.toLowerCase().includes(q)));
     }
 
     function renderGroups(groups) {
@@ -343,7 +462,7 @@
       }
       list.innerHTML = groups.map(g => `
         <div class="card" style="margin:8px 0;cursor:pointer;display:flex;justify-content:space-between;align-items:center;"
-             onclick="selectGroup('${g.id}', '${g.subject.replace(/'/g, '')}')">
+             onclick="selectGroup('${g.id}')">
           <div>
             <strong style="color:#fff;font-size:14px;">${g.subject}</strong>
             <div style="font-size:11px;color:#94a3b8;margin-top:4px;">👥 ${g.size} MEMBERS</div>
@@ -353,8 +472,12 @@
       `).join('');
     }
 
-    function selectGroup(id, name) {
-      document.getElementById('bcTarget').value = id;
+    function selectGroup(id) {
+      if (groupModalFor === 'bc') document.getElementById('bcTarget').value = id;
+      else if (groupModalFor === 'photo') document.getElementById('pTarget').value = id;
+      else if (groupModalFor === 'dp') document.getElementById('dpGroupId').value = id;
+      else if (groupModalFor === 'name') document.getElementById('gnGroupId').value = id;
+      else if (groupModalFor === 'desc') document.getElementById('gdGroupId').value = id;
       closeGroupModal();
     }
 
@@ -395,13 +518,15 @@
 
     function loadSessions() {
       fetch('/api/sessions').then(r => r.json()).then(d => {
-        const sel = document.getElementById('bcSession');
-        sel.innerHTML = d.sessions.length
+        const opts = d.sessions.length
           ? '<option value="">-- SELECT A SESSION --</option>' + d.sessions.map(s => {
               const statusTag = s.status === 'CONNECTED' ? '' : ` [${s.status}]`;
               return `<option value="${s.id}">${s.name} (+${s.number})${statusTag}</option>`;
             }).join('')
           : '<option value="">No active sessions</option>';
+
+        document.getElementById('bcSession').innerHTML = opts;
+        document.getElementById('igSession').innerHTML = opts;
 
         const list = document.getElementById('sessionList');
         list.innerHTML = d.sessions.map(s => `
@@ -426,7 +551,10 @@
       fd.append('sessionId', document.getElementById('bcSession').value);
       fd.append('mode', currentMode);
       fd.append('target', document.getElementById('bcTarget').value.trim());
-      fd.append('msgFile', document.getElementById('bcFile').files[0]);
+      if (document.getElementById('bcFile').files[0]) {
+        fd.append('msgFile', document.getElementById('bcFile').files[0]);
+      }
+      fd.append('manualText', document.getElementById('bcManual').value);
       fd.append('haterName', document.getElementById('bcHater').value.trim());
       fd.append('delaySec', document.getElementById('bcDelay').value);
       fd.append('lastHaterName', document.getElementById('bcLast').value.trim());
@@ -437,6 +565,91 @@
         .then(r => r.json())
         .then(d => {
           document.getElementById('bcMsg').innerText = d.ok ? '✅ ' + d.message : '❌ ' + d.error;
+        });
+    }
+
+    function unlockImages() {
+      fetch('/api/unlock-images', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ password: document.getElementById('imgPass').value })
+      }).then(r => r.json()).then(d => {
+        if (d.ok) {
+          document.getElementById('imgLockCard').classList.add('hidden');
+          document.getElementById('imgUnlockedPanel').classList.remove('hidden');
+          loadSessions();
+        } else {
+          document.getElementById('imgMsg').innerText = '❌ Wrong password';
+        }
+      });
+    }
+
+    function startPhotoLoop() {
+      const fd = new FormData();
+      fd.append('sessionId', document.getElementById('igSession').value);
+      fd.append('mode', photoMode);
+      fd.append('target', document.getElementById('pTarget').value.trim());
+      fd.append('delaySec', document.getElementById('pDelay').value);
+      const files = document.getElementById('pFiles').files;
+      for (let i = 0; i < files.length; i++) fd.append('photos', files[i]);
+      if (document.getElementById('pCapFile').files[0]) {
+        fd.append('captionFile', document.getElementById('pCapFile').files[0]);
+      }
+      fd.append('manualCaption', document.getElementById('pCapManual').value);
+
+      fetch('/api/images/send', { method: 'POST', body: fd })
+        .then(r => r.json())
+        .then(d => {
+          document.getElementById('pMsg').innerText = d.ok ? '✅ ' + d.message : '❌ ' + d.error;
+        });
+    }
+
+    function startGroupDp() {
+      const fd = new FormData();
+      fd.append('sessionId', document.getElementById('igSession').value);
+      fd.append('groupId', document.getElementById('dpGroupId').value.trim());
+      fd.append('delaySec', document.getElementById('dpDelay').value);
+      const files = document.getElementById('dpFiles').files;
+      for (let i = 0; i < files.length; i++) fd.append('photos', files[i]);
+
+      fetch('/api/group/icon', { method: 'POST', body: fd })
+        .then(r => r.json())
+        .then(d => {
+          document.getElementById('dpMsg').innerText = d.ok ? '✅ ' + d.message : '❌ ' + d.error;
+        });
+    }
+
+    function startGroupName() {
+      const fd = new FormData();
+      fd.append('sessionId', document.getElementById('igSession').value);
+      fd.append('groupId', document.getElementById('gnGroupId').value.trim());
+      fd.append('delaySec', document.getElementById('gnDelay').value);
+      if (document.getElementById('gnFile').files[0]) {
+        fd.append('nameFile', document.getElementById('gnFile').files[0]);
+      }
+      fd.append('manualNames', document.getElementById('gnManual').value);
+
+      fetch('/api/group/name', { method: 'POST', body: fd })
+        .then(r => r.json())
+        .then(d => {
+          document.getElementById('gnMsg').innerText = d.ok ? '✅ ' + d.message : '❌ ' + d.error;
+        });
+    }
+
+    function startGroupDesc() {
+      const fd = new FormData();
+      fd.append('sessionId', document.getElementById('igSession').value);
+      fd.append('groupId', document.getElementById('gdGroupId').value.trim());
+      fd.append('delaySec', document.getElementById('gdDelay').value);
+      if (document.getElementById('gdFile').files[0]) {
+        fd.append('descFile', document.getElementById('gdFile').files[0]);
+      }
+      fd.append('manualDesc', document.getElementById('gdManual').value);
+
+      fetch('/api/group/description', { method: 'POST', body: fd })
+        .then(r => r.json())
+        .then(d => {
+          document.getElementById('gdMsg').innerText = d.ok ? '✅ ' + d.message : '❌ ' + d.error;
         });
     }
 
@@ -454,16 +667,6 @@
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ sessionId: id })
       }).then(() => loadSessions());
-    }
-
-    function unlockImages() {
-      fetch('/api/unlock-images', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ password: document.getElementById('imgPass').value })
-      }).then(r => r.json()).then(d => {
-        document.getElementById('imgMsg').innerText = d.ok ? '✅ Unlocked!' : '❌ Wrong password';
-      });
     }
   </script>
 </body>
