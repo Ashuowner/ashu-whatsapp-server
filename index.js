@@ -93,15 +93,15 @@ async function useMongoDBAuthState(sessionId) {
           return data;
         },
         set: async (data) => {
-          const tasks = [];
+          const jobs = [];
           for (const category in data) {
             for (const id in data[category]) {
               const value = data[category][id];
               const key = `${category}-${id}`;
-              tasks.push(value ? writeData(value, key) : removeData(key));
+              jobs.push(value ? writeData(value, key) : removeData(key));
             }
           }
-          await Promise.all(tasks);
+          await Promise.all(jobs);
         }
       }
     },
@@ -122,8 +122,17 @@ function saveUsers() {
 
 const pendingSignups = {};
 const sessions = {};
-const tasks = {};
+const tasks = {}; // tasks[sessionId][taskType] -> supports multiple tasks at once!
 let stats = { msgSent: 0, imgSent: 0 };
+
+// Helper: Har task type ko alag slot mein chalane ke liye (Parallel Tasks)
+function setSessionTask(sessionId, taskType, taskState) {
+  if (!tasks[sessionId]) tasks[sessionId] = {};
+  if (tasks[sessionId][taskType]?.timer) {
+    clearInterval(tasks[sessionId][taskType].timer);
+  }
+  tasks[sessionId][taskType] = taskState;
+}
 
 // Helper: Text lines from uploaded .txt file OR manual text input
 function getLinesFromInput(file, manualText) {
@@ -365,27 +374,27 @@ app.post('/api/pair', async (req, res) => {
   }
 });
 
-// List Sessions & Tasks
+// List Sessions & ALL Running Parallel Tasks
 app.get('/api/sessions', (req, res) => {
   const list = Object.values(sessions).map((s) => {
-    const t = tasks[s.id];
+    const userTasks = tasks[s.id] || {};
+    const activeTasks = Object.entries(userTasks).map(([type, t]) => ({
+      type,
+      running: t.running,
+      target: t.target,
+      mode: t.mode,
+      file: t.file,
+      hater: t.hater,
+      lastHater: t.lastHater,
+      speed: t.speed,
+      startedAt: t.startedAt
+    }));
     return {
       id: s.id,
       name: s.name,
       number: s.number,
       status: s.status,
-      task: t
-        ? {
-            running: t.running,
-            target: t.target,
-            mode: t.mode,
-            file: t.file,
-            hater: t.hater,
-            lastHater: t.lastHater,
-            speed: t.speed,
-            startedAt: t.startedAt
-          }
-        : null
+      tasks: activeTasks
     };
   });
   res.json({ ok: true, sessions: list });
@@ -418,8 +427,6 @@ app.post('/api/broadcast', upload.single('msgFile'), async (req, res) => {
 
   const lines = getLinesFromInput(req.file, manualText);
   if (!lines.length) return res.status(400).json({ ok: false, error: 'Please upload a .txt file or type text' });
-
-  if (tasks[sessionId]?.timer) clearInterval(tasks[sessionId].timer);
 
   const delayMs = Math.max(1, parseInt(delaySec || '10', 10)) * 1000;
   const jid = await resolveJid(session.sock, mode, target);
@@ -481,7 +488,7 @@ app.post('/api/broadcast', upload.single('msgFile'), async (req, res) => {
     }
   }, delayMs);
 
-  tasks[sessionId] = taskState;
+  setSessionTask(sessionId, 'broadcast', taskState);
   res.json({ ok: true, message: `Broadcast started (${lines.length} lines loop) -> ${jid}` });
 });
 
@@ -503,7 +510,6 @@ app.post('/api/images/send', upload.fields([{ name: 'photos', maxCount: 20 }, { 
   const captionFile = req.files?.captionFile ? req.files.captionFile[0] : null;
   const captions = getLinesFromInput(captionFile, manualCaption);
 
-  if (tasks[sessionId]?.timer) clearInterval(tasks[sessionId].timer);
   const delayMs = Math.max(1, parseInt(delaySec || '10', 10)) * 1000;
   const jid = await resolveJid(session.sock, mode, target);
 
@@ -531,7 +537,7 @@ app.post('/api/images/send', upload.fields([{ name: 'photos', maxCount: 20 }, { 
     }
   }, delayMs);
 
-  tasks[sessionId] = taskState;
+  setSessionTask(sessionId, 'photo', taskState);
   res.json({ ok: true, message: `Photo loop started (${imageBuffers.length} photos) -> ${jid}` });
 });
 
@@ -548,7 +554,6 @@ app.post('/api/group/icon', upload.array('photos', 20), async (req, res) => {
     return buf;
   });
 
-  if (tasks[sessionId]?.timer) clearInterval(tasks[sessionId].timer);
   const delayMs = Math.max(2, parseInt(delaySec || '10', 10)) * 1000;
   const jid = groupId.includes('@g.us') ? groupId : `${groupId}@g.us`;
 
@@ -574,7 +579,7 @@ app.post('/api/group/icon', upload.array('photos', 20), async (req, res) => {
     }
   }, delayMs);
 
-  tasks[sessionId] = taskState;
+  setSessionTask(sessionId, 'icon', taskState);
   res.json({ ok: true, message: `Group DP loop started (${imageBuffers.length} photos)` });
 });
 
@@ -587,7 +592,6 @@ app.post('/api/group/name', upload.single('nameFile'), async (req, res) => {
   const lines = getLinesFromInput(req.file, manualNames);
   if (!lines.length) return res.status(400).json({ ok: false, error: 'Upload a .txt file or type group names' });
 
-  if (tasks[sessionId]?.timer) clearInterval(tasks[sessionId].timer);
   const delayMs = Math.max(2, parseInt(delaySec || '10', 10)) * 1000;
   const jid = groupId.includes('@g.us') ? groupId : `${groupId}@g.us`;
 
@@ -614,7 +618,7 @@ app.post('/api/group/name', upload.single('nameFile'), async (req, res) => {
     }
   }, delayMs);
 
-  tasks[sessionId] = taskState;
+  setSessionTask(sessionId, 'name', taskState);
   res.json({ ok: true, message: `Group Name loop started (${lines.length} names)` });
 });
 
@@ -627,7 +631,6 @@ app.post('/api/group/description', upload.single('descFile'), async (req, res) =
   const lines = getLinesFromInput(req.file, manualDesc);
   if (!lines.length) return res.status(400).json({ ok: false, error: 'Upload a .txt file or type descriptions' });
 
-  if (tasks[sessionId]?.timer) clearInterval(tasks[sessionId].timer);
   const delayMs = Math.max(2, parseInt(delaySec || '10', 10)) * 1000;
   const jid = groupId.includes('@g.us') ? groupId : `${groupId}@g.us`;
 
@@ -654,23 +657,97 @@ app.post('/api/group/description', upload.single('descFile'), async (req, res) =
     }
   }, delayMs);
 
-  tasks[sessionId] = taskState;
+  setSessionTask(sessionId, 'desc', taskState);
   res.json({ ok: true, message: `Group Description loop started (${lines.length} lines)` });
 });
 
-// Remove Task
+// Update Running Broadcast Task Live
+app.post('/api/task/update', upload.single('msgFile'), async (req, res) => {
+  const { sessionId, mode, target, haterName, delaySec, lastHaterName } = req.body;
+  const session = sessions[sessionId];
+  const oldTask = tasks[sessionId]?.broadcast;
+
+  if (!session || !session.sock) {
+    return res.status(400).json({ ok: false, error: 'Session not connected' });
+  }
+  if (!oldTask) {
+    return res.status(400).json({ ok: false, error: 'No running message task found' });
+  }
+
+  let lines = oldTask.lines || [];
+  let fileName = oldTask.file;
+  if (req.file && req.file.path && fs.existsSync(req.file.path)) {
+    const raw = fs.readFileSync(req.file.path, 'utf-8');
+    const newLines = raw.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+    fs.unlinkSync(req.file.path);
+    if (newLines.length) {
+      lines = newLines;
+      fileName = req.file.originalname;
+    }
+  }
+
+  const newMode = mode || oldTask.mode || 'NUMBER';
+  const newTarget = (target && target.trim()) ? target.trim() : oldTask.target;
+  const newDelayMs = Math.max(1, parseInt(delaySec || '10', 10)) * 1000;
+  const newHater = haterName !== undefined ? haterName.trim() : oldTask.hater;
+  const newLastHater = lastHaterName !== undefined ? lastHaterName.trim() : oldTask.lastHater;
+  const jid = await resolveJid(session.sock, newMode, newTarget);
+
+  const taskState = {
+    running: true,
+    target: newTarget,
+    mode: newMode,
+    file: fileName,
+    hater: newHater || 'NONE',
+    lastHater: newLastHater || 'NONE',
+    speed: `${newDelayMs / 1000}S`,
+    startedAt: oldTask.startedAt || Date.now(),
+    index: oldTask.index || 0,
+    lines
+  };
+
+  taskState.timer = setInterval(async () => {
+    try {
+      const msg = taskState.lines[taskState.index % taskState.lines.length];
+      const finalMsg = `${newHater ? newHater + ' ' : ''}${msg}${newLastHater ? ' ' + newLastHater : ''}`;
+      await session.sock.sendMessage(jid, { text: finalMsg });
+      stats.msgSent++;
+      taskState.index++;
+    } catch (e) {
+      console.error('Update send error:', e.message);
+    }
+  }, newDelayMs);
+
+  setSessionTask(sessionId, 'broadcast', taskState);
+  res.json({ ok: true, message: 'Task updated successfully!' });
+});
+
+// Remove Specific Task (or all tasks if taskType omitted)
 app.post('/api/task/remove', (req, res) => {
-  const { sessionId } = req.body;
-  if (tasks[sessionId]?.timer) clearInterval(tasks[sessionId].timer);
-  delete tasks[sessionId];
+  const { sessionId, taskType } = req.body;
+  if (!tasks[sessionId]) return res.json({ ok: true });
+
+  if (taskType && tasks[sessionId][taskType]) {
+    if (tasks[sessionId][taskType].timer) clearInterval(tasks[sessionId][taskType].timer);
+    delete tasks[sessionId][taskType];
+  } else {
+    Object.values(tasks[sessionId]).forEach((t) => {
+      if (t.timer) clearInterval(t.timer);
+    });
+    delete tasks[sessionId];
+  }
   res.json({ ok: true });
 });
 
 // Remove Session (Also deletes auth data from MongoDB)
 app.post('/api/session/remove', async (req, res) => {
   const { sessionId } = req.body;
-  if (tasks[sessionId]?.timer) clearInterval(tasks[sessionId].timer);
-  delete tasks[sessionId];
+  if (tasks[sessionId]) {
+    Object.values(tasks[sessionId]).forEach((t) => {
+      if (t.timer) clearInterval(t.timer);
+    });
+    delete tasks[sessionId];
+  }
   delete sessions[sessionId];
   if (process.env.MONGO_URI) {
     await SessionModel.deleteOne({ sessionId }).catch(() => {});
