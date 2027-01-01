@@ -1,0 +1,470 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>ASHUSINGH • WhatsApp Server</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; font-family: system-ui, sans-serif; }
+    body { background: #070d18; color: #e2e8f0; min-height: 100vh; padding-bottom: 80px; }
+    .glow-title { color: #10b981; text-shadow: 0 0 12px rgba(16,185,129,0.7); font-weight: 800; letter-spacing: 1px; }
+    .card { background: #0f172a; border: 1px solid #1e3a5f; border-radius: 16px; padding: 16px; margin: 12px; box-shadow: 0 0 16px rgba(16,185,129,0.08); }
+    .topbar { display: flex; justify-content: space-between; align-items: center; padding: 12px 16px; background: #0b1322; border-bottom: 1px solid #1e3a5f; position: sticky; top: 0; z-index: 10; }
+    input, select, button { width: 100%; padding: 12px; margin-top: 8px; border-radius: 10px; border: 1px solid #2d4a6f; background: #0a101d; color: #fff; font-size: 14px; }
+    button.primary { background: linear-gradient(90deg, #059669, #10b981); border: none; font-weight: 700; cursor: pointer; box-shadow: 0 0 14px rgba(16,185,129,0.4); }
+    button.danger { background: rgba(239,68,68,0.15); border: 1px solid #ef4444; color: #f87171; font-weight: 700; cursor: pointer; }
+    .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin: 12px; }
+    .stat-box { background: #0f172a; border: 1px solid #1e3a5f; border-radius: 12px; padding: 12px; }
+    .stat-val { font-size: 20px; font-weight: 800; color: #fff; margin-top: 4px; }
+    .label { font-size: 11px; color: #94a3b8; font-weight: 700; text-transform: uppercase; margin-top: 10px; display: block; }
+    .row { display: flex; justify-content: space-between; padding: 6px 0; border-bottom: 1px solid #1e293b; font-size: 13px; }
+    .hidden { display: none !important; }
+    .bottom-nav { position: fixed; bottom: 0; left: 0; right: 0; background: #0b1322; border-top: 1px solid #1e3a5f; display: flex; justify-content: space-around; padding: 10px 0; }
+    .nav-btn { background: none; border: none; color: #94a3b8; font-size: 11px; font-weight: 700; width: auto; padding: 4px 10px; margin: 0; cursor: pointer; }
+    .nav-btn.active { color: #10b981; text-shadow: 0 0 8px rgba(16,185,129,0.6); }
+    .toggle-group { display: flex; gap: 6px; margin-top: 6px; }
+    .toggle-group button { margin-top: 0; padding: 10px 6px; font-size: 12px; font-weight: 700; }
+    .toggle-group button.active { background: #2563eb; border-color: #3b82f6; }
+  </style>
+</head>
+<body>
+
+  <!-- LOGIN & CREATE ACCOUNT SCREEN -->
+  <div id="loginView" style="max-width:400px;margin:50px auto;padding:12px;">
+    <div class="card" style="text-align:center;">
+      <h2 class="glow-title">WHATSAPP SERVER</h2>
+      <p style="font-size:12px;color:#94a3b8;margin-top:4px;">SECURE SERVER • 24/7 ONLINE • ASHUSINGH</p>
+
+      <div id="loginForm" style="text-align:left;margin-top:16px;">
+        <span class="label">Username</span>
+        <input id="loginUser" placeholder="ENTER USERNAME" />
+        <span class="label">Password</span>
+        <input id="loginPass" type="password" placeholder="ENTER PASSWORD" />
+        <button class="primary" onclick="doLogin()">➔ LOGIN</button>
+        <p id="loginErr" style="color:#f87171;font-size:12px;margin-top:8px;"></p>
+        <p style="text-align:center;font-size:12px;color:#94a3b8;margin-top:14px;">
+          NEW HERE? <a href="#" style="color:#10b981;font-weight:700;" onclick="toggleAuth('signup')">CREATE ACCOUNT</a>
+        </p>
+      </div>
+
+      <div id="signupForm" class="hidden" style="text-align:left;margin-top:16px;">
+        <span class="label">New Username</span>
+        <input id="suUser" placeholder="CREATE USERNAME" />
+        <span class="label">Gmail Address</span>
+        <input id="suGmail" type="email" placeholder="ENTER GMAIL" />
+        <span class="label">New Password</span>
+        <input id="suPass" type="password" placeholder="CREATE PASSWORD" />
+        <button class="primary" onclick="requestSignup()">📩 SEND APPROVAL CODE</button>
+
+        <div id="verifyBox" class="hidden" style="margin-top:12px;">
+          <span class="label">Enter Code From Admin</span>
+          <input id="suCode" placeholder="6-DIGIT APPROVAL CODE" />
+          <button class="primary" onclick="verifySignup()">✅ VERIFY & CREATE ACCOUNT</button>
+        </div>
+
+        <p id="suMsg" style="font-size:12px;margin-top:8px;"></p>
+        <p style="text-align:center;font-size:12px;color:#94a3b8;margin-top:14px;">
+          ALREADY HAVE ACCOUNT? <a href="#" style="color:#10b981;font-weight:700;" onclick="toggleAuth('login')">LOGIN</a>
+        </p>
+      </div>
+    </div>
+  </div>
+
+  <!-- MAIN APP -->
+  <div id="appView" class="hidden">
+    <div class="topbar">
+      <button onclick="logout()" style="width:auto;margin:0;padding:6px 10px;font-size:12px;">Logout</button>
+      <span class="glow-title">ASHUSINGH</span>
+      <span style="font-size:12px;color:#10b981;">● LIVE</span>
+    </div>
+
+    <!-- HOME TAB -->
+    <div id="tab-home">
+      <div class="card" style="text-align:center;">
+        <h3 class="glow-title">WHATSAPP SERVER</h3>
+        <p style="font-size:12px;color:#94a3b8;margin-top:4px;">INFINITE RUN MODE • ZERO DOWNTIME</p>
+      </div>
+      <div class="grid2">
+        <div class="stat-box"><span class="label">CPU Usage</span><div class="stat-val" id="stCpu">0%</div></div>
+        <div class="stat-box"><span class="label">Msg Sent</span><div class="stat-val" id="stMsg">0</div></div>
+        <div class="stat-box"><span class="label">RAM Used</span><div class="stat-val" id="stRam">0 MB</div></div>
+        <div class="stat-box"><span class="label">Img Sent</span><div class="stat-val" id="stImg">0</div></div>
+      </div>
+      <div class="card">
+        <div class="row"><span>SYSTEM UPTIME</span><strong style="color:#10b981;" id="stUp">0s</strong></div>
+        <div class="row"><span>SYSTEM STATUS</span><strong style="color:#10b981;">ACTIVE • ASHUSINGH</strong></div>
+        <div class="row"><span>LIVE DATE</span><strong style="color:#10b981;" id="stDate">--</strong></div>
+      </div>
+    </div>
+
+    <!-- PAIR TAB -->
+    <div id="tab-pair" class="hidden">
+      <div class="card">
+        <h3 class="glow-title">＋ CREATE NEW SESSION</h3>
+        <span class="label">Session Name</span>
+        <input id="pairName" placeholder="E.G. MYSESSION_1" />
+        <span class="label">WhatsApp Number</span>
+        <input id="pairNum" placeholder="E.G. 919876543210" />
+        <span class="label">Login Method</span>
+        <select><option>PAIRING CODE (RECOMMENDED)</option></select>
+        <button class="primary" onclick="createPair()">🚀 LAUNCH SESSION</button>
+        <div id="pairResult" style="margin-top:12px;font-size:14px;color:#10b981;text-align:center;"></div>
+      </div>
+    </div>
+
+    <!-- BROADCAST TAB -->
+    <div id="tab-broadcast" class="hidden">
+      <div class="card">
+        <h3 class="glow-title">WHATSAPP OFFLINE MESSAGING</h3>
+        <span class="label">Select Session</span>
+        <select id="bcSession"></select>
+        <span class="label">Select Option</span>
+        <div class="toggle-group">
+          <button id="modeNum" class="active" onclick="setMode('NUMBER')">NUMBER</button>
+          <button id="modeGrp" onclick="setMode('GROUP')">GROUP</button>
+          <button id="modeUser" onclick="setMode('USERNAME')">USERNAME</button>
+        </div>
+        <input id="bcTarget" placeholder="ENTER TARGET NUMBER" />
+
+        <div id="groupOptions" class="hidden" style="margin-top:8px;">
+          <button type="button" onclick="openGroupModal()" style="background:#1e3a5f;border-color:#3b82f6;font-weight:700;">
+            👥 SELECT GROUP (1-CLICK)
+          </button>
+
+          <label style="display:flex;align-items:center;gap:8px;margin-top:10px;font-size:13px;color:#10b981;font-weight:700;">
+            <input id="bcTagAll" type="checkbox" style="width:auto;margin:0;" />
+            TAG ALL MEMBERS (Silent @All)
+          </label>
+
+          <span class="label">Tag Specific (Number / @Username, comma se)</span>
+          <input id="bcTagTargets" placeholder="E.G. 919876543210, @sawske" />
+        </div>
+
+        <span class="label">Upload File (.TXT)</span>
+        <input id="bcFile" type="file" accept=".txt" />
+        <span class="label">Hater Name (Optional)</span>
+        <input id="bcHater" placeholder="HATER NAME" />
+        <span class="label">Delay (Seconds)</span>
+        <input id="bcDelay" type="number" value="10" />
+        <span class="label">Last Hater Name</span>
+        <input id="bcLast" placeholder="LAST HATER NAME" />
+        <button class="primary" onclick="startBroadcast()">▶ START SENDING</button>
+        <p id="bcMsg" style="font-size:12px;color:#10b981;margin-top:8px;"></p>
+      </div>
+    </div>
+
+    <!-- IMAGES TAB (LOCKED) -->
+    <div id="tab-images" class="hidden">
+      <div class="card" style="text-align:center;">
+        <h3 style="color:#f87171;">🔒 IMAGE SENDING LOCKED</h3>
+        <p style="font-size:12px;color:#94a3b8;margin-top:6px;">ENTER PASSWORD TO CONTINUE</p>
+        <input id="imgPass" type="password" placeholder="PASSWORD" />
+        <button class="primary" onclick="unlockImages()">🔓 UNLOCK</button>
+        <p id="imgMsg" style="font-size:12px;margin-top:8px;"></p>
+      </div>
+    </div>
+
+    <!-- MANAGE TAB -->
+    <div id="tab-manage" class="hidden">
+      <div class="card">
+        <h3 class="glow-title">⚙ SESSION MANAGE</h3>
+        <button onclick="loadSessions()">↻ REFRESH</button>
+      </div>
+      <div id="sessionList"></div>
+    </div>
+
+    <!-- BOTTOM NAV -->
+    <div class="bottom-nav">
+      <button class="nav-btn active" onclick="showTab('home', this)">HOME</button>
+      <button class="nav-btn" onclick="showTab('pair', this)">PAIR</button>
+      <button class="nav-btn" onclick="showTab('broadcast', this)">BROADCAST</button>
+      <button class="nav-btn" onclick="showTab('images', this)">IMAGES</button>
+      <button class="nav-btn" onclick="showTab('manage', this)">MANAGE</button>
+    </div>
+  </div>
+
+  <!-- SELECT GROUP MODAL -->
+  <div id="groupModal" class="hidden" style="position:fixed;inset:0;background:rgba(7,13,24,0.96);z-index:100;padding:16px;overflow-y:auto;">
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;">
+      <h3 class="glow-title">👥 SELECT GROUP</h3>
+      <button onclick="closeGroupModal()" style="width:auto;margin:0;padding:6px 12px;">✕</button>
+    </div>
+    <input id="groupSearch" oninput="filterGroups()" placeholder="SEARCH GROUPS..." />
+    <div id="groupModalList" style="margin-top:12px;"></div>
+  </div>
+
+  <script>
+    let currentMode = 'NUMBER';
+    let allGroups = [];
+
+    function toggleAuth(view) {
+      document.getElementById('loginForm').classList.toggle('hidden', view !== 'login');
+      document.getElementById('signupForm').classList.toggle('hidden', view !== 'signup');
+    }
+
+    function requestSignup() {
+      const msg = document.getElementById('suMsg');
+      msg.style.color = '#94a3b8';
+      msg.innerText = 'Sending code to admin...';
+      fetch('/api/signup/request', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          username: document.getElementById('suUser').value.trim(),
+          gmail: document.getElementById('suGmail').value.trim(),
+          password: document.getElementById('suPass').value.trim()
+        })
+      }).then(r => r.json()).then(d => {
+        if (d.ok) {
+          msg.style.color = '#10b981';
+          msg.innerText = '✅ ' + d.message;
+          document.getElementById('verifyBox').classList.remove('hidden');
+        } else {
+          msg.style.color = '#f87171';
+          msg.innerText = '❌ ' + d.error;
+        }
+      });
+    }
+
+    function verifySignup() {
+      const msg = document.getElementById('suMsg');
+      fetch('/api/signup/verify', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          username: document.getElementById('suUser').value.trim(),
+          code: document.getElementById('suCode').value.trim()
+        })
+      }).then(r => r.json()).then(d => {
+        if (d.ok) {
+          msg.style.color = '#10b981';
+          msg.innerText = '✅ ' + d.message;
+          setTimeout(() => toggleAuth('login'), 1500);
+        } else {
+          msg.style.color = '#f87171';
+          msg.innerText = '❌ ' + d.error;
+        }
+      });
+    }
+
+    function doLogin() {
+      fetch('/api/login', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          username: document.getElementById('loginUser').value.trim(),
+          password: document.getElementById('loginPass').value.trim()
+        })
+      }).then(r => r.json()).then(d => {
+        if (d.ok) {
+          localStorage.setItem('ashu_auth', '1');
+          initApp();
+        } else {
+          document.getElementById('loginErr').innerText = d.error;
+        }
+      });
+    }
+
+    function logout() { localStorage.removeItem('ashu_auth'); location.reload(); }
+
+    function initApp() {
+      document.getElementById('loginView').classList.add('hidden');
+      document.getElementById('appView').classList.remove('hidden');
+      refreshStats();
+      loadSessions();
+      setInterval(refreshStats, 2000);
+    }
+
+    if (localStorage.getItem('ashu_auth') === '1') initApp();
+
+    function showTab(name, btn) {
+      ['home','pair','broadcast','images','manage'].forEach(t =>
+        document.getElementById('tab-' + t).classList.add('hidden')
+      );
+      document.getElementById('tab-' + name).classList.remove('hidden');
+      document.querySelectorAll('.nav-btn').forEach(b => b.classList.remove('active'));
+      if (btn) btn.classList.add('active');
+      if (name === 'manage' || name === 'broadcast') loadSessions();
+    }
+
+    function setMode(m) {
+      currentMode = m;
+      document.getElementById('modeNum').classList.toggle('active', m === 'NUMBER');
+      document.getElementById('modeGrp').classList.toggle('active', m === 'GROUP');
+      document.getElementById('modeUser').classList.toggle('active', m === 'USERNAME');
+
+      const input = document.getElementById('bcTarget');
+      const grpOpt = document.getElementById('groupOptions');
+      grpOpt.classList.toggle('hidden', m !== 'GROUP');
+
+      if (m === 'GROUP') {
+        input.placeholder = 'GROUP ID (YA SELECT GROUP DABAYEIN)';
+      } else if (m === 'USERNAME') {
+        input.placeholder = 'ENTER @USERNAME OR LID';
+      } else {
+        input.placeholder = 'ENTER TARGET NUMBER';
+      }
+    }
+
+    function openGroupModal() {
+      const sid = document.getElementById('bcSession').value;
+      if (!sid) return alert('Pehle connected session select karein!');
+      document.getElementById('groupModal').classList.remove('hidden');
+      const list = document.getElementById('groupModalList');
+      list.innerHTML = '<p style="color:#94a3b8;font-size:13px;">Loading groups...</p>';
+
+      fetch('/api/groups/' + sid)
+        .then(r => r.json())
+        .then(d => {
+          if (!d.ok) {
+            list.innerHTML = `<p style="color:#f87171;">Error: ${d.error}</p>`;
+            return;
+          }
+          allGroups = d.groups || [];
+          renderGroups(allGroups);
+        });
+    }
+
+    function closeGroupModal() {
+      document.getElementById('groupModal').classList.add('hidden');
+    }
+
+    function filterGroups() {
+      const q = document.getElementById('groupSearch').value.toLowerCase();
+      const filtered = allGroups.filter(g => g.subject.toLowerCase().includes(q));
+      renderGroups(filtered);
+    }
+
+    function renderGroups(groups) {
+      const list = document.getElementById('groupModalList');
+      if (!groups.length) {
+        list.innerHTML = '<p style="color:#94a3b8;font-size:13px;">Koi group nahi mila.</p>';
+        return;
+      }
+      list.innerHTML = groups.map(g => `
+        <div class="card" style="margin:8px 0;cursor:pointer;display:flex;justify-content:space-between;align-items:center;"
+             onclick="selectGroup('${g.id}', '${g.subject.replace(/'/g, '')}')">
+          <div>
+            <strong style="color:#fff;font-size:14px;">${g.subject}</strong>
+            <div style="font-size:11px;color:#94a3b8;margin-top:4px;">👥 ${g.size} MEMBERS</div>
+          </div>
+          <span style="color:#10b981;font-size:18px;">→</span>
+        </div>
+      `).join('');
+    }
+
+    function selectGroup(id, name) {
+      document.getElementById('bcTarget').value = id;
+      closeGroupModal();
+    }
+
+    function refreshStats() {
+      fetch('/api/stats').then(r => r.json()).then(d => {
+        document.getElementById('stCpu').innerText = d.cpu + '%';
+        document.getElementById('stMsg').innerText = d.msgSent;
+        document.getElementById('stRam').innerText = d.ramMB + ' MB';
+        document.getElementById('stImg').innerText = d.imgSent;
+        const hrs = Math.floor(d.uptimeSec / 3600);
+        const mins = Math.floor((d.uptimeSec % 3600) / 60);
+        const secs = d.uptimeSec % 60;
+        document.getElementById('stUp').innerText = `${hrs}h ${mins}m ${secs}s`;
+        document.getElementById('stDate').innerText = new Date().toLocaleString();
+      });
+    }
+
+    function createPair() {
+      const box = document.getElementById('pairResult');
+      box.innerText = 'Generating pairing code...';
+      fetch('/api/pair', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          sessionName: document.getElementById('pairName').value.trim(),
+          phoneNumber: document.getElementById('pairNum').value.trim()
+        })
+      }).then(r => r.json()).then(d => {
+        if (d.ok) {
+          box.innerHTML = d.pairingCode
+            ? `PAIRING CODE: <strong style="font-size:20px;">${d.pairingCode}</strong><br><small>WhatsApp > Linked Devices > Link with phone number</small>`
+            : 'Session connected!';
+        } else {
+          box.innerText = 'Error: ' + d.error;
+        }
+      });
+    }
+
+    function loadSessions() {
+      fetch('/api/sessions').then(r => r.json()).then(d => {
+        const sel = document.getElementById('bcSession');
+        sel.innerHTML = d.sessions.length
+          ? '<option value="">-- SELECT A SESSION --</option>' + d.sessions.map(s => {
+              const statusTag = s.status === 'CONNECTED' ? '' : ` [${s.status}]`;
+              return `<option value="${s.id}">${s.name} (+${s.number})${statusTag}</option>`;
+            }).join('')
+          : '<option value="">No active sessions</option>';
+
+        const list = document.getElementById('sessionList');
+        list.innerHTML = d.sessions.map(s => `
+          <div class="card">
+            <strong style="color:#10b981;">${s.name} (+${s.number})</strong>
+            <div class="row"><span>STATUS</span><strong>${s.status}</strong></div>
+            ${s.task ? `
+              <div class="row"><span>MODE</span><strong>${s.task.mode}</strong></div>
+              <div class="row"><span>TARGET</span><strong>${s.task.target}</strong></div>
+              <div class="row"><span>FILE</span><strong>${s.task.file}</strong></div>
+              <div class="row"><span>SPEED</span><strong>${s.task.speed}</strong></div>
+              <button class="danger" onclick="removeTask('${s.id}')">🗑 REMOVE TASK</button>
+            ` : `<p style="font-size:12px;color:#94a3b8;margin-top:8px;">No task running</p>`}
+            <button class="danger" onclick="removeSession('${s.id}')">REMOVE SESSION</button>
+          </div>
+        `).join('') || '<div class="card"><p style="font-size:13px;color:#94a3b8;">No sessions created yet.</p></div>';
+      });
+    }
+
+    function startBroadcast() {
+      const fd = new FormData();
+      fd.append('sessionId', document.getElementById('bcSession').value);
+      fd.append('mode', currentMode);
+      fd.append('target', document.getElementById('bcTarget').value.trim());
+      fd.append('msgFile', document.getElementById('bcFile').files[0]);
+      fd.append('haterName', document.getElementById('bcHater').value.trim());
+      fd.append('delaySec', document.getElementById('bcDelay').value);
+      fd.append('lastHaterName', document.getElementById('bcLast').value.trim());
+      fd.append('tagAll', document.getElementById('bcTagAll').checked);
+      fd.append('tagTargets', document.getElementById('bcTagTargets').value.trim());
+
+      fetch('/api/broadcast', { method: 'POST', body: fd })
+        .then(r => r.json())
+        .then(d => {
+          document.getElementById('bcMsg').innerText = d.ok ? '✅ ' + d.message : '❌ ' + d.error;
+        });
+    }
+
+    function removeTask(id) {
+      fetch('/api/task/remove', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ sessionId: id })
+      }).then(() => loadSessions());
+    }
+
+    function removeSession(id) {
+      fetch('/api/session/remove', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ sessionId: id })
+      }).then(() => loadSessions());
+    }
+
+    function unlockImages() {
+      fetch('/api/unlock-images', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ password: document.getElementById('imgPass').value })
+      }).then(r => r.json()).then(d => {
+        document.getElementById('imgMsg').innerText = d.ok ? '✅ Unlocked!' : '❌ Wrong password';
+      });
+    }
+  </script>
+</body>
+</html>
