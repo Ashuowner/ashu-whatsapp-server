@@ -419,7 +419,7 @@ app.get('/api/groups/:sessionId', async (req, res) => {
   }
 });
 
-// 1. Broadcast Text Task (File OR Manual Text + Infinite Loop)
+// 1. Broadcast Text Task (File OR Manual Text + Infinite Loop from Line 1)
 app.post('/api/broadcast', upload.single('msgFile'), async (req, res) => {
   const { sessionId, mode, target, haterName, delaySec, lastHaterName, tagAll, tagTargets, manualText } = req.body;
   const session = sessions[sessionId];
@@ -473,7 +473,11 @@ app.post('/api/broadcast', upload.single('msgFile'), async (req, res) => {
 
   taskState.timer = setInterval(async () => {
     try {
-      const msg = taskState.lines[taskState.index % taskState.lines.length];
+      if (!taskState.lines || !taskState.lines.length) return;
+      if (taskState.index >= taskState.lines.length) {
+        taskState.index = 0; // Aakhiri line ke baad seedha 1 se dubara shuru!
+      }
+      const msg = taskState.lines[taskState.index];
       let finalMsg = `${haterName ? haterName + ' ' : ''}${msg}${lastHaterName ? ' ' + lastHaterName : ''}`;
       if (mentions.length > 0 && tagAll !== 'true') {
         const tagText = mentions.map((m) => '@' + m.split('@')[0]).join(' ');
@@ -484,15 +488,16 @@ app.post('/api/broadcast', upload.single('msgFile'), async (req, res) => {
       stats.msgSent++;
       taskState.index++;
     } catch (e) {
-      console.error('Send error:', e.message);
+      console.error('❌ Broadcast send error:', e.message);
+      taskState.index = (taskState.index + 1) % taskState.lines.length;
     }
   }, delayMs);
 
   setSessionTask(sessionId, 'broadcast', taskState);
-  res.json({ ok: true, message: `Broadcast started (${lines.length} lines loop) -> ${jid}` });
+  res.json({ ok: true, message: `Broadcast started (${lines.length} lines infinite loop) -> ${jid}` });
 });
 
-// 2. Photo/Image Broadcast
+// 2. Photo/Image Broadcast (Infinite Loop from Photo 1)
 app.post('/api/images/send', upload.fields([{ name: 'photos', maxCount: 20 }, { name: 'captionFile', maxCount: 1 }]), async (req, res) => {
   const { sessionId, mode, target, delaySec, manualCaption } = req.body;
   const session = sessions[sessionId];
@@ -527,13 +532,15 @@ app.post('/api/images/send', upload.fields([{ name: 'photos', maxCount: 20 }, { 
 
   taskState.timer = setInterval(async () => {
     try {
-      const imgBuffer = imageBuffers[taskState.index % imageBuffers.length];
+      if (taskState.index >= imageBuffers.length) taskState.index = 0;
+      const imgBuffer = imageBuffers[taskState.index];
       const caption = captions.length ? captions[taskState.index % captions.length] : '';
       await session.sock.sendMessage(jid, { image: imgBuffer, caption });
       stats.imgSent++;
       taskState.index++;
     } catch (e) {
-      console.error('Image send error:', e.message);
+      console.error('❌ Image send error:', e.message);
+      taskState.index = (taskState.index + 1) % imageBuffers.length;
     }
   }, delayMs);
 
@@ -541,7 +548,7 @@ app.post('/api/images/send', upload.fields([{ name: 'photos', maxCount: 20 }, { 
   res.json({ ok: true, message: `Photo loop started (${imageBuffers.length} photos) -> ${jid}` });
 });
 
-// 3. Group Icon / DP Changer
+// 3. Group Icon / DP Changer (Infinite Loop from Photo 1)
 app.post('/api/group/icon', upload.array('photos', 20), async (req, res) => {
   const { sessionId, groupId, delaySec } = req.body;
   const session = sessions[sessionId];
@@ -571,11 +578,14 @@ app.post('/api/group/icon', upload.array('photos', 20), async (req, res) => {
 
   taskState.timer = setInterval(async () => {
     try {
-      const imgBuffer = imageBuffers[taskState.index % imageBuffers.length];
+      if (taskState.index >= imageBuffers.length) taskState.index = 0;
+      const imgBuffer = imageBuffers[taskState.index];
       await session.sock.updateProfilePicture(jid, imgBuffer);
+      console.log(`✅ Group DP [${taskState.index + 1}/${imageBuffers.length}] updated`);
       taskState.index++;
     } catch (e) {
-      console.error('Group icon error:', e.message);
+      console.error('❌ Group icon error:', e.message);
+      taskState.index = (taskState.index + 1) % imageBuffers.length;
     }
   }, delayMs);
 
@@ -583,7 +593,7 @@ app.post('/api/group/icon', upload.array('photos', 20), async (req, res) => {
   res.json({ ok: true, message: `Group DP loop started (${imageBuffers.length} photos)` });
 });
 
-// 4. Group Name Changer
+// 4. Group Name Changer (Guaranteed Infinite Repeat from Line 1)
 app.post('/api/group/name', upload.single('nameFile'), async (req, res) => {
   const { sessionId, groupId, delaySec, manualNames } = req.body;
   const session = sessions[sessionId];
@@ -610,11 +620,17 @@ app.post('/api/group/name', upload.single('nameFile'), async (req, res) => {
 
   taskState.timer = setInterval(async () => {
     try {
-      const newName = taskState.lines[taskState.index % taskState.lines.length];
+      if (!taskState.lines || !taskState.lines.length) return;
+      if (taskState.index >= taskState.lines.length) {
+        taskState.index = 0; // Aakhiri line ke baad seedha 1 se dubara shuru!
+      }
+      const newName = taskState.lines[taskState.index];
       await session.sock.groupUpdateSubject(jid, newName);
+      console.log(`✅ Group Name [${taskState.index + 1}/${taskState.lines.length}] updated`);
       taskState.index++;
     } catch (e) {
-      console.error('Group name error:', e.message);
+      console.error('❌ Group name error:', e.message);
+      taskState.index = (taskState.index + 1) % taskState.lines.length;
     }
   }, delayMs);
 
@@ -622,7 +638,7 @@ app.post('/api/group/name', upload.single('nameFile'), async (req, res) => {
   res.json({ ok: true, message: `Group Name loop started (${lines.length} names)` });
 });
 
-// 5. Group Description Changer
+// 5. Group Description Changer (Guaranteed Infinite Repeat from Line 1)
 app.post('/api/group/description', upload.single('descFile'), async (req, res) => {
   const { sessionId, groupId, delaySec, manualDesc } = req.body;
   const session = sessions[sessionId];
@@ -649,11 +665,17 @@ app.post('/api/group/description', upload.single('descFile'), async (req, res) =
 
   taskState.timer = setInterval(async () => {
     try {
-      const newDesc = taskState.lines[taskState.index % taskState.lines.length];
+      if (!taskState.lines || !taskState.lines.length) return;
+      if (taskState.index >= taskState.lines.length) {
+        taskState.index = 0; // Aakhiri line ke baad seedha 1 se dubara shuru!
+      }
+      const newDesc = taskState.lines[taskState.index];
       await session.sock.groupUpdateDescription(jid, newDesc);
+      console.log(`✅ Group Desc [${taskState.index + 1}/${taskState.lines.length}] updated`);
       taskState.index++;
     } catch (e) {
-      console.error('Group desc error:', e.message);
+      console.error('❌ Group desc error:', e.message);
+      taskState.index = (taskState.index + 1) % taskState.lines.length;
     }
   }, delayMs);
 
@@ -708,13 +730,16 @@ app.post('/api/task/update', upload.single('msgFile'), async (req, res) => {
 
   taskState.timer = setInterval(async () => {
     try {
-      const msg = taskState.lines[taskState.index % taskState.lines.length];
+      if (!taskState.lines || !taskState.lines.length) return;
+      if (taskState.index >= taskState.lines.length) taskState.index = 0;
+      const msg = taskState.lines[taskState.index];
       const finalMsg = `${newHater ? newHater + ' ' : ''}${msg}${newLastHater ? ' ' + newLastHater : ''}`;
       await session.sock.sendMessage(jid, { text: finalMsg });
       stats.msgSent++;
       taskState.index++;
     } catch (e) {
-      console.error('Update send error:', e.message);
+      console.error('❌ Update send error:', e.message);
+      taskState.index = (taskState.index + 1) % taskState.lines.length;
     }
   }, newDelayMs);
 
