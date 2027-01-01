@@ -63,22 +63,34 @@ const sessions = {};
 const tasks = {};
 let stats = { msgSent: 0, imgSent: 0 };
 
-// Telegram Alert Helper
+// Telegram Alert Helper (Fixed with Error Logs & No Markdown Crash)
 async function sendTelegramAlert(text) {
-  const token = process.env.TELEGRAM_BOT_TOKEN;
-  const chatId = process.env.TELEGRAM_CHAT_ID;
+  const token = (process.env.TELEGRAM_BOT_TOKEN || '').trim();
+  const chatId = (process.env.TELEGRAM_CHAT_ID || '').trim();
   console.log('TELEGRAM ALERT:\n' + text);
-  if (!token || !chatId) return false;
+  if (!token || !chatId) {
+    console.error('❌ Telegram Token ya Chat ID missing hai!');
+    return false;
+  }
 
   try {
-    await fetch(`https://api.telegram.org/bot${token}/sendMessage`, {
+    const res = await fetch(`https://api.telegram.org/bot${token}/sendMessage`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ chat_id: chatId, text, parse_mode: 'Markdown' })
+      body: JSON.stringify({
+        chat_id: chatId,
+        text: text.replace(/[*`]/g, '') // Markdown symbols hata diye taaki error na aaye
+      })
     });
+    const data = await res.json();
+    if (!res.ok || !data.ok) {
+      console.error('❌ Telegram API Error:', JSON.stringify(data));
+      return false;
+    }
+    console.log('✅ Telegram Message Sent Successfully!');
     return true;
   } catch (e) {
-    console.error('Telegram send error:', e.message);
+    console.error('❌ Telegram send error:', e.message);
     return false;
   }
 }
