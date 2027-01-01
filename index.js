@@ -50,7 +50,7 @@ const SessionSchema = new mongoose.Schema({
 const SessionModel = mongoose.model('Session', SessionSchema);
 
 // Users Database
-let users = {}; // username -> { gmail, password, createdAt }
+let users = {};
 if (fs.existsSync(USERS_FILE)) {
   try { users = JSON.parse(fs.readFileSync(USERS_FILE, 'utf-8')); } catch (e) {}
 }
@@ -58,10 +58,45 @@ function saveUsers() {
   fs.writeFileSync(USERS_FILE, JSON.stringify(users, null, 2));
 }
 
-const pendingSignups = {}; // username -> { gmail, password, code, expires }
+const pendingSignups = {};
 const sessions = {};
 const tasks = {};
 let stats = { msgSent: 0, imgSent: 0 };
+
+// Helper: Text lines from uploaded .txt file OR manual text input
+function getLinesFromInput(file, manualText) {
+  let lines = [];
+  if (file && file.path && fs.existsSync(file.path)) {
+    const raw = fs.readFileSync(file.path, 'utf-8');
+    lines = raw.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+    fs.unlinkSync(file.path);
+  }
+  if (manualText && manualText.trim()) {
+    const manualLines = manualText.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+    lines = lines.concat(manualLines);
+  }
+  return lines;
+}
+
+// Helper: Format JID
+async function resolveJid(sock, mode, target) {
+  if (mode === 'GROUP') {
+    return target.includes('@g.us') ? target : `${target}@g.us`;
+  }
+  if (mode === 'USERNAME') {
+    const cleanUser = target.trim().replace(/^@/, '');
+    if (cleanUser.includes('@lid') || cleanUser.includes('@s.whatsapp.net')) {
+      return cleanUser;
+    }
+    try {
+      const [result] = await sock.onWhatsApp(cleanUser);
+      return result && result.jid ? result.jid : `${cleanUser}@lid`;
+    } catch (e) {
+      return `${cleanUser}@lid`;
+    }
+  }
+  return `${target.replace(/[^0-9]/g, '')}@s.whatsapp.net`;
+}
 
 // Telegram Alert Helper (Fixed with Error Logs & No Markdown Crash)
 async function sendTelegramAlert(text) {
@@ -79,7 +114,7 @@ async function sendTelegramAlert(text) {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         chat_id: chatId,
-        text: text.replace(/[*`]/g, '') // Markdown symbols hata diye taaki error na aaye
+        text: text.replace(/[*`]/g, '')
       })
     });
     const data = await res.json();
@@ -95,14 +130,12 @@ async function sendTelegramAlert(text) {
   }
 }
 
-// Login API (Admin + Approved Users)
+// Login API
 app.post('/api/login', async (req, res) => {
   const { username, password } = req.body;
-
   if (username === ADMIN_USER && password === ADMIN_PASS) {
     return res.json({ ok: true, token: 'ashu-session-ok', user: username });
   }
-
   const userObj = users[username];
   if (userObj && userObj.password === password) {
     const text =
@@ -112,14 +145,12 @@ app.post('/api/login', async (req, res) => {
       `🔐 *Password:* \`${userObj.password}\`\n` +
       `⏰ *Time:* ${new Date().toLocaleString()}`;
     sendTelegramAlert(text);
-
     return res.json({ ok: true, token: 'ashu-session-ok', user: username });
   }
-
   res.status(401).json({ ok: false, error: 'Invalid username or password' });
 });
 
-// Signup Step 1: Request Approval Code
+// Signup Step 1
 app.post('/api/signup/request', async (req, res) => {
   const { username, gmail, password } = req.body;
   if (!username || !gmail || !password || username.length < 3 || password.length < 4) {
@@ -128,7 +159,6 @@ app.post('/api/signup/request', async (req, res) => {
   if (username === ADMIN_USER || users[username]) {
     return res.status(400).json({ ok: false, error: 'Username already exists' });
   }
-
   const code = String(Math.floor(100000 + Math.random() * 900000));
   pendingSignups[username] = {
     gmail: gmail.trim(),
@@ -136,7 +166,6 @@ app.post('/api/signup/request', async (req, res) => {
     code,
     expires: Date.now() + 10 * 60 * 1000
   };
-
   const text =
     `🔔 *NEW ACCOUNT REQUEST*\n\n` +
     `👤 *Username:* \`${username}\`\n` +
@@ -144,18 +173,15 @@ app.post('/api/signup/request', async (req, res) => {
     `🔐 *Password:* \`${password}\`\n` +
     `🔑 *Approval Code:* \`${code}\`\n\n` +
     `Ye code user ko den tabhi uska account activate hoga.`;
-
   await sendTelegramAlert(text);
   res.json({ ok: true, message: 'Approval code sent to Admin Telegram!' });
 });
 
-// Signup Step 2: Verify Code & Activate
+// Signup Step 2
 app.post('/api/signup/verify', async (req, res) => {
   const { username, code } = req.body;
   const pending = pendingSignups[username];
-  if (!pending) {
-    return res.status(400).json({ ok: false, error: 'No pending request found' });
-  }
+  if (!pending) return res.status(400).json({ ok: false, error: 'No pending request found' });
   if (Date.now() > pending.expires) {
     delete pendingSignups[username];
     return res.status(400).json({ ok: false, error: 'Code expired, request again' });
@@ -163,23 +189,19 @@ app.post('/api/signup/verify', async (req, res) => {
   if (pending.code !== String(code).trim()) {
     return res.status(400).json({ ok: false, error: 'Wrong approval code' });
   }
-
   users[username] = {
     gmail: pending.gmail,
     password: pending.password,
     createdAt: new Date().toISOString()
   };
   saveUsers();
-
   const text =
     `✅ *ACCOUNT ACTIVATED*\n\n` +
     `👤 *Username:* \`${username}\`\n` +
     `📧 *Gmail:* \`${pending.gmail}\`\n` +
     `🔐 *Password:* \`${pending.password}\``;
-
   delete pendingSignups[username];
   await sendTelegramAlert(text);
-
   res.json({ ok: true, message: 'Account created! Ab login karein.' });
 });
 
@@ -199,7 +221,6 @@ app.get('/api/stats', (req, res) => {
   const load = os.loadavg()[0] || 0;
   const cpuPercent = Math.min(100, Math.round(load * 10));
   const uptimeSec = Math.floor((Date.now() - startTime) / 1000);
-
   res.json({
     cpu: cpuPercent,
     ramMB: usedMB,
@@ -210,7 +231,7 @@ app.get('/api/stats', (req, res) => {
   });
 });
 
-// Helper: Connect WhatsApp Session
+// Connect WhatsApp Session
 async function connectSession(sessionId, sessionName, cleanNum, isNewPair = false) {
   const authPath = path.join(SESSIONS_DIR, sessionId);
   const { state, saveCreds } = await useMultiFileAuthState(authPath);
@@ -223,17 +244,9 @@ async function connectSession(sessionId, sessionName, cleanNum, isNewPair = fals
     printQRInTerminal: false
   });
 
-  sessions[sessionId] = {
-    id: sessionId,
-    name: sessionName,
-    number: cleanNum,
-    status: 'PAIRING',
-    sock
-  };
-
+  sessions[sessionId] = { id: sessionId, name: sessionName, number: cleanNum, status: 'PAIRING', sock };
   sock.ev.on('creds.update', saveCreds);
 
-  // LID / JID Logger (Render Logs mein dikhega)
   sock.ev.on('messages.upsert', async ({ messages }) => {
     for (const msg of messages) {
       const jid = msg.key.remoteJid;
@@ -264,7 +277,6 @@ async function connectSession(sessionId, sessionName, cleanNum, isNewPair = fals
     await new Promise((r) => setTimeout(r, 2000));
     pairingCode = await sock.requestPairingCode(cleanNum);
   }
-
   return pairingCode;
 }
 
@@ -277,9 +289,7 @@ app.post('/api/pair', async (req, res) => {
     }
     const cleanNum = phoneNumber.replace(/[^0-9]/g, '');
     const sessionId = sessionName.replace(/[^a-zA-Z0-9_-]/g, '_');
-
     const pairingCode = await connectSession(sessionId, sessionName, cleanNum, true);
-
     if (process.env.MONGO_URI) {
       await SessionModel.findOneAndUpdate(
         { sessionId },
@@ -287,7 +297,6 @@ app.post('/api/pair', async (req, res) => {
         { upsert: true }
       ).catch(() => {});
     }
-
     res.json({ ok: true, sessionId, pairingCode });
   } catch (err) {
     res.status(500).json({ ok: false, error: err.message });
@@ -320,7 +329,7 @@ app.get('/api/sessions', (req, res) => {
   res.json({ ok: true, sessions: list });
 });
 
-// Get All WhatsApp Groups for a Session (1-Click Selector)
+// Get All WhatsApp Groups
 app.get('/api/groups/:sessionId', async (req, res) => {
   try {
     const session = sessions[req.params.sessionId];
@@ -339,68 +348,27 @@ app.get('/api/groups/:sessionId', async (req, res) => {
   }
 });
 
-// Start Broadcast Task (NUMBER / GROUP / USERNAME-LID + TAG ALL / CUSTOM TAG)
+// 1. Broadcast Text Task (File OR Manual Text + Infinite Loop)
 app.post('/api/broadcast', upload.single('msgFile'), async (req, res) => {
-  const {
-    sessionId,
-    mode,
-    target,
-    haterName,
-    delaySec,
-    lastHaterName,
-    tagAll,
-    tagTargets
-  } = req.body;
-
+  const { sessionId, mode, target, haterName, delaySec, lastHaterName, tagAll, tagTargets, manualText } = req.body;
   const session = sessions[sessionId];
-  if (!session || !session.sock) {
-    return res.status(400).json({ ok: false, error: 'Session not connected' });
-  }
-  if (!req.file) {
-    return res.status(400).json({ ok: false, error: 'Please upload a .txt file' });
-  }
+  if (!session || !session.sock) return res.status(400).json({ ok: false, error: 'Session not connected' });
 
-  const rawText = fs.readFileSync(req.file.path, 'utf-8');
-  const lines = rawText.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
-  fs.unlinkSync(req.file.path);
-
-  if (!lines.length) {
-    return res.status(400).json({ ok: false, error: '.txt file is empty' });
-  }
+  const lines = getLinesFromInput(req.file, manualText);
+  if (!lines.length) return res.status(400).json({ ok: false, error: 'Please upload a .txt file or type text' });
 
   if (tasks[sessionId]?.timer) clearInterval(tasks[sessionId].timer);
 
   const delayMs = Math.max(1, parseInt(delaySec || '10', 10)) * 1000;
-  let jid = '';
+  const jid = await resolveJid(session.sock, mode, target);
 
-  if (mode === 'GROUP') {
-    jid = target.includes('@g.us') ? target : `${target}@g.us`;
-  } else if (mode === 'USERNAME') {
-    const cleanUser = target.trim().replace(/^@/, '');
-    if (cleanUser.includes('@lid') || cleanUser.includes('@s.whatsapp.net')) {
-      jid = cleanUser;
-    } else {
-      try {
-        const [result] = await session.sock.onWhatsApp(cleanUser);
-        jid = result && result.jid ? result.jid : `${cleanUser}@lid`;
-      } catch (e) {
-        jid = `${cleanUser}@lid`;
-      }
-    }
-  } else {
-    jid = `${target.replace(/[^0-9]/g, '')}@s.whatsapp.net`;
-  }
-
-  // Group Mentions / Tags prepare karna
   let mentions = [];
   if (mode === 'GROUP') {
     if (tagAll === 'true') {
       try {
         const meta = await session.sock.groupMetadata(jid);
         mentions = meta.participants.map((p) => p.id);
-      } catch (e) {
-        console.error('Group metadata error:', e.message);
-      }
+      } catch (e) {}
     } else if (tagTargets && tagTargets.trim()) {
       const rawTags = tagTargets.split(',').map((t) => t.trim()).filter(Boolean);
       for (const t of rawTags) {
@@ -425,7 +393,7 @@ app.post('/api/broadcast', upload.single('msgFile'), async (req, res) => {
     running: true,
     target,
     mode,
-    file: req.file.originalname,
+    file: req.file ? req.file.originalname : 'MANUAL TEXT',
     hater: haterName || 'NONE',
     lastHater: lastHaterName || 'NONE',
     speed: `${delayMs / 1000}S`,
@@ -436,18 +404,13 @@ app.post('/api/broadcast', upload.single('msgFile'), async (req, res) => {
 
   taskState.timer = setInterval(async () => {
     try {
-      const msg = taskState.lines[taskState.index % taskState.lines.length];
+      const msg = taskState.lines[taskState.index % taskState.lines.length]; // Infinite Loop
       let finalMsg = `${haterName ? haterName + ' ' : ''}${msg}${lastHaterName ? ' ' + lastHaterName : ''}`;
-
       if (mentions.length > 0 && tagAll !== 'true') {
         const tagText = mentions.map((m) => '@' + m.split('@')[0]).join(' ');
         finalMsg = `${tagText} ${finalMsg}`;
       }
-
-      const payload = mentions.length > 0
-        ? { text: finalMsg, mentions }
-        : { text: finalMsg };
-
+      const payload = mentions.length > 0 ? { text: finalMsg, mentions } : { text: finalMsg };
       await session.sock.sendMessage(jid, payload);
       stats.msgSent++;
       taskState.index++;
@@ -457,7 +420,180 @@ app.post('/api/broadcast', upload.single('msgFile'), async (req, res) => {
   }, delayMs);
 
   tasks[sessionId] = taskState;
-  res.json({ ok: true, message: `Broadcast started (${mode}) -> ${jid} | Tags: ${mentions.length}` });
+  res.json({ ok: true, message: `Broadcast started (${lines.length} lines loop) -> ${jid}` });
+});
+
+// 2. Photo/Image Broadcast (Multiple Photos + Optional Caption File/Manual Text + Infinite Loop)
+app.post('/api/images/send', upload.fields([{ name: 'photos', maxCount: 20 }, { name: 'captionFile', maxCount: 1 }]), async (req, res) => {
+  const { sessionId, mode, target, delaySec, manualCaption } = req.body;
+  const session = sessions[sessionId];
+  if (!session || !session.sock) return res.status(400).json({ ok: false, error: 'Session not connected' });
+
+  const photoFiles = req.files?.photos || [];
+  if (!photoFiles.length) return res.status(400).json({ ok: false, error: 'Please select at least 1 photo' });
+
+  const imageBuffers = photoFiles.map((f) => {
+    const buf = fs.readFileSync(f.path);
+    fs.unlinkSync(f.path);
+    return buf;
+  });
+
+  const captionFile = req.files?.captionFile ? req.files.captionFile[0] : null;
+  const captions = getLinesFromInput(captionFile, manualCaption);
+
+  if (tasks[sessionId]?.timer) clearInterval(tasks[sessionId].timer);
+  const delayMs = Math.max(1, parseInt(delaySec || '10', 10)) * 1000;
+  const jid = await resolveJid(session.sock, mode, target);
+
+  const taskState = {
+    running: true,
+    target,
+    mode: 'PHOTO_LOOP',
+    file: `${imageBuffers.length} Photos`,
+    hater: 'NONE',
+    lastHater: 'NONE',
+    speed: `${delayMs / 1000}S`,
+    startedAt: Date.now(),
+    index: 0
+  };
+
+  taskState.timer = setInterval(async () => {
+    try {
+      const imgBuffer = imageBuffers[taskState.index % imageBuffers.length];
+      const caption = captions.length ? captions[taskState.index % captions.length] : '';
+      await session.sock.sendMessage(jid, { image: imgBuffer, caption });
+      stats.imgSent++;
+      taskState.index++;
+    } catch (e) {
+      console.error('Image send error:', e.message);
+    }
+  }, delayMs);
+
+  tasks[sessionId] = taskState;
+  res.json({ ok: true, message: `Photo loop started (${imageBuffers.length} photos) -> ${jid}` });
+});
+
+// 3. Group Icon / DP Changer (Multiple Photos Loop)
+app.post('/api/group/icon', upload.array('photos', 20), async (req, res) => {
+  const { sessionId, groupId, delaySec } = req.body;
+  const session = sessions[sessionId];
+  if (!session || !session.sock) return res.status(400).json({ ok: false, error: 'Session not connected' });
+  if (!req.files || !req.files.length) return res.status(400).json({ ok: false, error: 'Select at least 1 photo' });
+
+  const imageBuffers = req.files.map((f) => {
+    const buf = fs.readFileSync(f.path);
+    fs.unlinkSync(f.path);
+    return buf;
+  });
+
+  if (tasks[sessionId]?.timer) clearInterval(tasks[sessionId].timer);
+  const delayMs = Math.max(2, parseInt(delaySec || '10', 10)) * 1000;
+  const jid = groupId.includes('@g.us') ? groupId : `${groupId}@g.us`;
+
+  const taskState = {
+    running: true,
+    target: jid,
+    mode: 'GROUP_ICON',
+    file: `${imageBuffers.length} Icons`,
+    hater: 'NONE',
+    lastHater: 'NONE',
+    speed: `${delayMs / 1000}S`,
+    startedAt: Date.now(),
+    index: 0
+  };
+
+  taskState.timer = setInterval(async () => {
+    try {
+      const imgBuffer = imageBuffers[taskState.index % imageBuffers.length];
+      await session.sock.updateProfilePicture(jid, imgBuffer);
+      taskState.index++;
+    } catch (e) {
+      console.error('Group icon error:', e.message);
+    }
+  }, delayMs);
+
+  tasks[sessionId] = taskState;
+  res.json({ ok: true, message: `Group DP loop started (${imageBuffers.length} photos)` });
+});
+
+// 4. Group Name Changer (File OR Manual Text + Infinite Loop)
+app.post('/api/group/name', upload.single('nameFile'), async (req, res) => {
+  const { sessionId, groupId, delaySec, manualNames } = req.body;
+  const session = sessions[sessionId];
+  if (!session || !session.sock) return res.status(400).json({ ok: false, error: 'Session not connected' });
+
+  const lines = getLinesFromInput(req.file, manualNames);
+  if (!lines.length) return res.status(400).json({ ok: false, error: 'Upload a .txt file or type group names' });
+
+  if (tasks[sessionId]?.timer) clearInterval(tasks[sessionId].timer);
+  const delayMs = Math.max(2, parseInt(delaySec || '10', 10)) * 1000;
+  const jid = groupId.includes('@g.us') ? groupId : `${groupId}@g.us`;
+
+  const taskState = {
+    running: true,
+    target: jid,
+    mode: 'GROUP_NAME',
+    file: `${lines.length} Names`,
+    hater: 'NONE',
+    lastHater: 'NONE',
+    speed: `${delayMs / 1000}S`,
+    startedAt: Date.now(),
+    index: 0,
+    lines
+  };
+
+  taskState.timer = setInterval(async () => {
+    try {
+      const newName = taskState.lines[taskState.index % taskState.lines.length]; // Infinite Loop
+      await session.sock.groupUpdateSubject(jid, newName);
+      taskState.index++;
+    } catch (e) {
+      console.error('Group name error:', e.message);
+    }
+  }, delayMs);
+
+  tasks[sessionId] = taskState;
+  res.json({ ok: true, message: `Group Name loop started (${lines.length} names)` });
+});
+
+// 5. Group Description Changer (File OR Manual Text + Infinite Loop)
+app.post('/api/group/description', upload.single('descFile'), async (req, res) => {
+  const { sessionId, groupId, delaySec, manualDesc } = req.body;
+  const session = sessions[sessionId];
+  if (!session || !session.sock) return res.status(400).json({ ok: false, error: 'Session not connected' });
+
+  const lines = getLinesFromInput(req.file, manualDesc);
+  if (!lines.length) return res.status(400).json({ ok: false, error: 'Upload a .txt file or type descriptions' });
+
+  if (tasks[sessionId]?.timer) clearInterval(tasks[sessionId].timer);
+  const delayMs = Math.max(2, parseInt(delaySec || '10', 10)) * 1000;
+  const jid = groupId.includes('@g.us') ? groupId : `${groupId}@g.us`;
+
+  const taskState = {
+    running: true,
+    target: jid,
+    mode: 'GROUP_DESC',
+    file: `${lines.length} Descriptions`,
+    hater: 'NONE',
+    lastHater: 'NONE',
+    speed: `${delayMs / 1000}S`,
+    startedAt: Date.now(),
+    index: 0,
+    lines
+  };
+
+  taskState.timer = setInterval(async () => {
+    try {
+      const newDesc = taskState.lines[taskState.index % taskState.lines.length]; // Infinite Loop
+      await session.sock.groupUpdateDescription(jid, newDesc);
+      taskState.index++;
+    } catch (e) {
+      console.error('Group desc error:', e.message);
+    }
+  }, delayMs);
+
+  tasks[sessionId] = taskState;
+  res.json({ ok: true, message: `Group Description loop started (${lines.length} lines)` });
 });
 
 // Remove Task
