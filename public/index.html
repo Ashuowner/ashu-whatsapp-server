@@ -291,9 +291,44 @@
     <div id="groupModalList" style="margin-top:12px;"></div>
   </div>
 
+  <!-- UPDATE TASK MODAL -->
+  <div id="updateModal" class="hidden" style="position:fixed;inset:0;background:rgba(7,13,24,0.96);z-index:110;padding:16px;overflow-y:auto;">
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;">
+      <h3 class="glow-title">✎ UPDATE TASK</h3>
+      <button onclick="closeUpdateModal()" style="width:auto;margin:0;padding:6px 12px;">✕</button>
+    </div>
+    <div class="card" style="margin:0;">
+      <strong id="updSessionTitle" style="color:#10b981;font-size:15px;">--</strong>
+      <div id="updSessionNum" style="font-size:12px;color:#94a3b8;margin-bottom:10px;">--</div>
+      <input type="hidden" id="updSessionId" />
+
+      <div class="toggle-group">
+        <button id="updModeNum" class="active" onclick="setUpdMode('NUMBER')">NUMBER</button>
+        <button id="updModeGrp" onclick="setUpdMode('GROUP')">GROUP</button>
+      </div>
+      <input id="updTarget" placeholder="TARGET NUMBER OR GROUP ID" />
+
+      <span class="label">Upload File (.TXT) — Optional</span>
+      <input id="updFile" type="file" accept=".txt" />
+
+      <span class="label">Hater Name</span>
+      <input id="updHater" placeholder="HATER NAME" />
+
+      <span class="label">Delay (Seconds)</span>
+      <input id="updDelay" type="number" value="10" />
+
+      <span class="label">Last Hater Name</span>
+      <input id="updLast" placeholder="LAST HATER NAME" />
+
+      <button class="primary" onclick="saveTaskUpdate()">💾 SAVE CHANGES</button>
+      <p id="updMsg" style="font-size:12px;color:#10b981;margin-top:8px;"></p>
+    </div>
+  </div>
+
   <script>
     let currentMode = 'NUMBER';
     let photoMode = 'NUMBER';
+    let updMode = 'NUMBER';
     let groupModalFor = 'bc';
     let allGroups = [];
 
@@ -531,19 +566,86 @@
         const list = document.getElementById('sessionList');
         list.innerHTML = d.sessions.map(s => `
           <div class="card">
-            <strong style="color:#10b981;">${s.name} (+${s.number})</strong>
-            <div class="row"><span>STATUS</span><strong>${s.status}</strong></div>
-            ${s.task ? `
-              <div class="row"><span>MODE</span><strong>${s.task.mode}</strong></div>
-              <div class="row"><span>TARGET</span><strong>${s.task.target}</strong></div>
-              <div class="row"><span>FILE</span><strong>${s.task.file}</strong></div>
-              <div class="row"><span>SPEED</span><strong>${s.task.speed}</strong></div>
-              <button class="danger" onclick="removeTask('${s.id}')">🗑 REMOVE TASK</button>
-            ` : `<p style="font-size:12px;color:#94a3b8;margin-top:8px;">No task running</p>`}
-            <button class="danger" onclick="removeSession('${s.id}')">REMOVE SESSION</button>
+            <div style="display:flex;justify-content:space-between;align-items:center;">
+              <div>
+                <strong style="color:#10b981;font-size:15px;">${s.name}</strong>
+                <div style="font-size:12px;color:#94a3b8;">+${s.number}</div>
+              </div>
+              <span style="background:${s.status==='CONNECTED'?'#2563eb':'#475569'};color:#fff;font-size:10px;padding:4px 8px;border-radius:99px;font-weight:700;">
+                ● ${s.status}
+              </span>
+            </div>
+
+            ${(s.tasks && s.tasks.length) ? s.tasks.map(t => `
+              <div style="border:1px solid #1e3a5f;border-radius:12px;padding:10px;margin-top:10px;background:#0b1322;">
+                <div style="font-size:11px;font-weight:800;color:#60a5fa;margin-bottom:4px;">● ${t.type.toUpperCase()} (${t.mode})</div>
+                <div class="row"><span>TARGET</span><strong style="color:#10b981;">${t.target}</strong></div>
+                <div class="row"><span>FILE</span><strong>${t.file}</strong></div>
+                <div class="row"><span>SPEED</span><strong>${t.speed}</strong></div>
+                ${t.type === 'broadcast' ? `
+                  <div class="row"><span>HATER</span><strong>${t.hater}</strong></div>
+                  <div class="row"><span>LAST HATER</span><strong>${t.lastHater}</strong></div>
+                  <div style="display:flex;gap:8px;margin-top:8px;">
+                    <button onclick="loadSessions()" style="margin:0;border-color:#10b981;color:#10b981;font-weight:700;">↻ REFRESH</button>
+                    <button onclick="openUpdateModal('${s.id}', '${s.name.replace(/'/g, '')}', '${s.number}', '${t.mode}', '${t.target}', '${t.hater==='NONE'?'':t.hater}', '${parseInt(t.speed)||10}', '${t.lastHater==='NONE'?'':t.lastHater}')" style="margin:0;border-color:#a855f7;color:#c084fc;font-weight:700;">✎ UPDATE</button>
+                  </div>
+                ` : ''}
+                <button class="danger" onclick="removeTask('${s.id}', '${t.type}')">🗑 STOP ${t.type.toUpperCase()}</button>
+              </div>
+            `).join('') : `<p style="font-size:12px;color:#94a3b8;margin-top:8px;">NO TASK RUNNING — Go to Broadcast or Images tab</p>`}
+
+            <button class="danger" onclick="removeSession('${s.id}')">🗑 REMOVE SESSION</button>
           </div>
         `).join('') || '<div class="card"><p style="font-size:13px;color:#94a3b8;">No sessions created yet.</p></div>';
       });
+    }
+
+    function setUpdMode(m) {
+      updMode = m;
+      document.getElementById('updModeNum').classList.toggle('active', m === 'NUMBER');
+      document.getElementById('updModeGrp').classList.toggle('active', m === 'GROUP');
+    }
+
+    function openUpdateModal(sid, name, num, mode, target, hater, delay, last) {
+      document.getElementById('updSessionId').value = sid;
+      document.getElementById('updSessionTitle').innerText = name;
+      document.getElementById('updSessionNum').innerText = '+' + num;
+      setUpdMode(mode === 'GROUP' ? 'GROUP' : 'NUMBER');
+      document.getElementById('updTarget').value = target;
+      document.getElementById('updHater').value = hater;
+      document.getElementById('updDelay').value = delay;
+      document.getElementById('updLast').value = last;
+      document.getElementById('updMsg').innerText = '';
+      document.getElementById('updFile').value = '';
+      document.getElementById('updateModal').classList.remove('hidden');
+    }
+
+    function closeUpdateModal() {
+      document.getElementById('updateModal').classList.add('hidden');
+    }
+
+    function saveTaskUpdate() {
+      const fd = new FormData();
+      fd.append('sessionId', document.getElementById('updSessionId').value);
+      fd.append('mode', updMode);
+      fd.append('target', document.getElementById('updTarget').value.trim());
+      if (document.getElementById('updFile').files[0]) {
+        fd.append('msgFile', document.getElementById('updFile').files[0]);
+      }
+      fd.append('haterName', document.getElementById('updHater').value.trim());
+      fd.append('delaySec', document.getElementById('updDelay').value);
+      fd.append('lastHaterName', document.getElementById('updLast').value.trim());
+
+      fetch('/api/task/update', { method: 'POST', body: fd })
+        .then(r => r.json())
+        .then(d => {
+          if (d.ok) {
+            document.getElementById('updMsg').innerText = '✅ ' + d.message;
+            setTimeout(() => { closeUpdateModal(); loadSessions(); }, 1000);
+          } else {
+            document.getElementById('updMsg').innerText = '❌ ' + d.error;
+          }
+        });
     }
 
     function startBroadcast() {
@@ -653,11 +755,11 @@
         });
     }
 
-    function removeTask(id) {
+    function removeTask(id, taskType) {
       fetch('/api/task/remove', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ sessionId: id })
+        body: JSON.stringify({ sessionId: id, taskType })
       }).then(() => loadSessions());
     }
 
