@@ -7,9 +7,11 @@ const os = require('os');
 const mongoose = require('mongoose');
 const {
   default: makeWASocket,
-  useMultiFileAuthState,
   DisconnectReason,
-  fetchLatestBaileysVersion
+  fetchLatestBaileysVersion,
+  initAuthCreds,
+  BufferJSON,
+  proto
 } = require('@whiskeysockets/baileys');
 
 const app = express();
@@ -23,10 +25,8 @@ app.use(express.static(path.join(__dirname, 'public')));
 app.get('/ping', (req, res) => res.status(200).send('OK'));
 
 const upload = multer({ dest: 'uploads/' });
-const SESSIONS_DIR = path.join(__dirname, 'sessions');
 const USERS_FILE = path.join(__dirname, 'users.json');
 
-if (!fs.existsSync(SESSIONS_DIR)) fs.mkdirSync(SESSIONS_DIR, { recursive: true });
 if (!fs.existsSync('uploads')) fs.mkdirSync('uploads', { recursive: true });
 
 // Default Admin & Images Lock Password
@@ -34,13 +34,7 @@ const ADMIN_USER = process.env.ADMIN_USER || 'ashusingh';
 const ADMIN_PASS = process.env.ADMIN_PASS || 'ashu123';
 const IMAGE_PASS = process.env.IMAGE_PASS || 'ashu786';
 
-// MongoDB Atlas Connection
-if (process.env.MONGO_URI) {
-  mongoose.connect(process.env.MONGO_URI)
-    .then(() => console.log('✅ MongoDB Atlas Connected!'))
-    .catch((err) => console.error('❌ MongoDB Error:', err.message));
-}
-
+// MongoDB Schemas
 const SessionSchema = new mongoose.Schema({
   sessionId: { type: String, unique: true },
   name: String,
@@ -48,6 +42,74 @@ const SessionSchema = new mongoose.Schema({
   updatedAt: { type: Date, default: Date.now }
 });
 const SessionModel = mongoose.model('Session', SessionSchema);
+
+const AuthSchema = new mongoose.Schema({
+  key: { type: String, unique: true }, // format: sessionId:creds or sessionId:type-id
+  value: String
+});
+const AuthModel = mongoose.model('WaAuth', AuthSchema);
+
+// Custom MongoDB Auth State for Baileys (No Logout on Restart!)
+async function useMongoDBAuthState(sessionId) {
+  const writeData = async (data, key) => {
+    const dbKey = `${sessionId}:${key}`;
+    const value = JSON.stringify(data, BufferJSON.replacer);
+    await AuthModel.findOneAndUpdate(
+      { key: dbKey },
+      { key: dbKey, value },
+      { upsert: true }
+    );
+  };
+
+  const readData = async (key) => {
+    const dbKey = `${sessionId}:${key}`;
+    const doc = await AuthModel.findOne({ key: dbKey }).lean();
+    if (!doc || !doc.value) return null;
+    return JSON.parse(doc.value, BufferJSON.reviver);
+  };
+
+  const removeData = async (key) => {
+    const dbKey = `${sessionId}:${key}`;
+    await AuthModel.deleteOne({ key: dbKey });
+  };
+
+  const creds = (await readData('creds')) || initAuthCreds();
+
+  return {
+    state: {
+      creds,
+      keys: {
+        get: async (type, ids) => {
+          const data = {};
+          await Promise.all(
+            ids.map(async (id) => {
+              let value = await readData(`${type}-${id}`);
+              if (type === 'app-state-sync-key' && value) {
+                value = proto.Message.AppStateSyncKeyData.fromObject(value);
+              }
+              data[id] = value;
+            })
+          );
+          return data;
+        },
+        set: async (data) => {
+          const tasks = [];
+          for (const category in data) {
+            for (const id in data[category]) {
+              const value = data[category][id];
+              const key = `${category}-${id}`;
+              tasks.push(value ? writeData(value, key) : removeData(key));
+            }
+          }
+          await Promise.all(tasks);
+        }
+      }
+    },
+    saveCreds: async () => {
+      await writeData(creds, 'creds');
+    }
+  };
+}
 
 // Users Database
 let users = {};
@@ -231,10 +293,9 @@ app.get('/api/stats', (req, res) => {
   });
 });
 
-// Connect WhatsApp Session
+// Connect WhatsApp Session using MongoDB Auth State
 async function connectSession(sessionId, sessionName, cleanNum, isNewPair = false) {
-  const authPath = path.join(SESSIONS_DIR, sessionId);
-  const { state, saveCreds } = await useMultiFileAuthState(authPath);
+  const { state, saveCreds } = await useMongoDBAuthState(sessionId);
   const { version } = await fetchLatestBaileysVersion();
 
   const sock = makeWASocket({
@@ -290,6 +351,7 @@ app.post('/api/pair', async (req, res) => {
     const cleanNum = phoneNumber.replace(/[^0-9]/g, '');
     const sessionId = sessionName.replace(/[^a-zA-Z0-9_-]/g, '_');
     const pairingCode = await connectSession(sessionId, sessionName, cleanNum, true);
+
     if (process.env.MONGO_URI) {
       await SessionModel.findOneAndUpdate(
         { sessionId },
@@ -404,7 +466,7 @@ app.post('/api/broadcast', upload.single('msgFile'), async (req, res) => {
 
   taskState.timer = setInterval(async () => {
     try {
-      const msg = taskState.lines[taskState.index % taskState.lines.length]; // Infinite Loop
+      const msg = taskState.lines[taskState.index % taskState.lines.length];
       let finalMsg = `${haterName ? haterName + ' ' : ''}${msg}${lastHaterName ? ' ' + lastHaterName : ''}`;
       if (mentions.length > 0 && tagAll !== 'true') {
         const tagText = mentions.map((m) => '@' + m.split('@')[0]).join(' ');
@@ -423,7 +485,7 @@ app.post('/api/broadcast', upload.single('msgFile'), async (req, res) => {
   res.json({ ok: true, message: `Broadcast started (${lines.length} lines loop) -> ${jid}` });
 });
 
-// 2. Photo/Image Broadcast (Multiple Photos + Optional Caption File/Manual Text + Infinite Loop)
+// 2. Photo/Image Broadcast
 app.post('/api/images/send', upload.fields([{ name: 'photos', maxCount: 20 }, { name: 'captionFile', maxCount: 1 }]), async (req, res) => {
   const { sessionId, mode, target, delaySec, manualCaption } = req.body;
   const session = sessions[sessionId];
@@ -473,7 +535,7 @@ app.post('/api/images/send', upload.fields([{ name: 'photos', maxCount: 20 }, { 
   res.json({ ok: true, message: `Photo loop started (${imageBuffers.length} photos) -> ${jid}` });
 });
 
-// 3. Group Icon / DP Changer (Multiple Photos Loop)
+// 3. Group Icon / DP Changer
 app.post('/api/group/icon', upload.array('photos', 20), async (req, res) => {
   const { sessionId, groupId, delaySec } = req.body;
   const session = sessions[sessionId];
@@ -516,7 +578,7 @@ app.post('/api/group/icon', upload.array('photos', 20), async (req, res) => {
   res.json({ ok: true, message: `Group DP loop started (${imageBuffers.length} photos)` });
 });
 
-// 4. Group Name Changer (File OR Manual Text + Infinite Loop)
+// 4. Group Name Changer
 app.post('/api/group/name', upload.single('nameFile'), async (req, res) => {
   const { sessionId, groupId, delaySec, manualNames } = req.body;
   const session = sessions[sessionId];
@@ -544,7 +606,7 @@ app.post('/api/group/name', upload.single('nameFile'), async (req, res) => {
 
   taskState.timer = setInterval(async () => {
     try {
-      const newName = taskState.lines[taskState.index % taskState.lines.length]; // Infinite Loop
+      const newName = taskState.lines[taskState.index % taskState.lines.length];
       await session.sock.groupUpdateSubject(jid, newName);
       taskState.index++;
     } catch (e) {
@@ -556,7 +618,7 @@ app.post('/api/group/name', upload.single('nameFile'), async (req, res) => {
   res.json({ ok: true, message: `Group Name loop started (${lines.length} names)` });
 });
 
-// 5. Group Description Changer (File OR Manual Text + Infinite Loop)
+// 5. Group Description Changer
 app.post('/api/group/description', upload.single('descFile'), async (req, res) => {
   const { sessionId, groupId, delaySec, manualDesc } = req.body;
   const session = sessions[sessionId];
@@ -584,7 +646,7 @@ app.post('/api/group/description', upload.single('descFile'), async (req, res) =
 
   taskState.timer = setInterval(async () => {
     try {
-      const newDesc = taskState.lines[taskState.index % taskState.lines.length]; // Infinite Loop
+      const newDesc = taskState.lines[taskState.index % taskState.lines.length];
       await session.sock.groupUpdateDescription(jid, newDesc);
       taskState.index++;
     } catch (e) {
@@ -604,30 +666,35 @@ app.post('/api/task/remove', (req, res) => {
   res.json({ ok: true });
 });
 
-// Remove Session
+// Remove Session (Also deletes auth data from MongoDB)
 app.post('/api/session/remove', async (req, res) => {
   const { sessionId } = req.body;
   if (tasks[sessionId]?.timer) clearInterval(tasks[sessionId].timer);
   delete tasks[sessionId];
   delete sessions[sessionId];
-  const authPath = path.join(SESSIONS_DIR, sessionId);
-  if (fs.existsSync(authPath)) fs.rmSync(authPath, { recursive: true, force: true });
   if (process.env.MONGO_URI) {
     await SessionModel.deleteOne({ sessionId }).catch(() => {});
+    await AuthModel.deleteMany({ key: { $regex: `^${sessionId}:` } }).catch(() => {});
   }
   res.json({ ok: true });
 });
 
-app.listen(PORT, () => {
+// Start Server & Auto-Load Sessions from MongoDB Atlas
+app.listen(PORT, async () => {
   console.log(`ASHUSINGH WhatsApp Server running on port ${PORT}`);
-  if (fs.existsSync(SESSIONS_DIR)) {
-    const folders = fs.readdirSync(SESSIONS_DIR);
-    for (const sessionId of folders) {
-      const authPath = path.join(SESSIONS_DIR, sessionId);
-      if (fs.lstatSync(authPath).isDirectory()) {
-        console.log(`🔄 Auto-reconnecting session: ${sessionId}`);
-        connectSession(sessionId, sessionId, '', false).catch(() => {});
+  if (process.env.MONGO_URI) {
+    try {
+      await mongoose.connect(process.env.MONGO_URI);
+      console.log('✅ MongoDB Atlas Connected!');
+      const savedSessions = await SessionModel.find({}).lean();
+      for (const s of savedSessions) {
+        console.log(`🔄 Auto-reconnecting session from MongoDB: ${s.sessionId}`);
+        connectSession(s.sessionId, s.name || s.sessionId, s.number || '', false).catch((err) => {
+          console.error(`❌ Reconnect failed for ${s.sessionId}:`, err.message);
+        });
       }
+    } catch (err) {
+      console.error('❌ MongoDB Startup Error:', err.message);
     }
   }
 });
