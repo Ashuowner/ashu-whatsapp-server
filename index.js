@@ -841,6 +841,30 @@ app.post('/api/session/remove', async (req, res) => {
   res.json({ ok: true });
 });
 
+// Auto Memory & Temp Uploads Cleanup (Every 60 Seconds)
+setInterval(() => {
+  try {
+    if (fs.existsSync('uploads')) {
+      const files = fs.readdirSync('uploads');
+      const now = Date.now();
+      for (const file of files) {
+        const filePath = path.join('uploads', file);
+        const stat = fs.statSync(filePath);
+        if (now - stat.mtimeMs > 2 * 60 * 1000) {
+          fs.unlinkSync(filePath);
+        }
+      }
+    }
+    if (global.gc) {
+      global.gc();
+    }
+    const memMB = Math.round(process.memoryUsage().rss / 1024 / 1024);
+    console.log(`🧹 Auto-Clean OK | RAM Used: ${memMB} MB`);
+  } catch (e) {
+    console.error('Auto-clean error:', e.message);
+  }
+}, 60 * 1000);
+
 // Start Server & Auto-Load Sessions from MongoDB Atlas
 app.listen(PORT, async () => {
   console.log(`ASHUSINGH WhatsApp Server running on port ${PORT}`);
