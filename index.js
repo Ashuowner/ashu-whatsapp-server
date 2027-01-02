@@ -419,7 +419,7 @@ app.get('/api/groups/:sessionId', async (req, res) => {
   }
 });
 
-// 1. Broadcast Text Task (File OR Manual Text + Infinite Loop from Line 1)
+// 1. Broadcast Text Task (1-Sec Overlap Safe + Auto-Reconnect Live Socket + Infinite Loop)
 app.post('/api/broadcast', upload.single('msgFile'), async (req, res) => {
   const { sessionId, mode, target, haterName, delaySec, lastHaterName, tagAll, tagTargets, manualText } = req.body;
   const session = sessions[sessionId];
@@ -471,11 +471,17 @@ app.post('/api/broadcast', upload.single('msgFile'), async (req, res) => {
     lines
   };
 
+  let isSendingBc = false;
   taskState.timer = setInterval(async () => {
+    if (isSendingBc) return;
+    const activeSession = sessions[sessionId];
+    if (!activeSession || !activeSession.sock || activeSession.status !== 'CONNECTED') return;
+
+    isSendingBc = true;
     try {
       if (!taskState.lines || !taskState.lines.length) return;
       if (taskState.index >= taskState.lines.length) {
-        taskState.index = 0; // Aakhiri line ke baad seedha 1 se dubara shuru!
+        taskState.index = 0;
       }
       const msg = taskState.lines[taskState.index];
       let finalMsg = `${haterName ? haterName + ' ' : ''}${msg}${lastHaterName ? ' ' + lastHaterName : ''}`;
@@ -484,12 +490,16 @@ app.post('/api/broadcast', upload.single('msgFile'), async (req, res) => {
         finalMsg = `${tagText} ${finalMsg}`;
       }
       const payload = mentions.length > 0 ? { text: finalMsg, mentions } : { text: finalMsg };
-      await session.sock.sendMessage(jid, payload);
+      await activeSession.sock.sendMessage(jid, payload);
       stats.msgSent++;
       taskState.index++;
     } catch (e) {
       console.error('❌ Broadcast send error:', e.message);
-      taskState.index = (taskState.index + 1) % taskState.lines.length;
+      if (!String(e.message || '').includes('Connection Closed')) {
+        taskState.index = (taskState.index + 1) % taskState.lines.length;
+      }
+    } finally {
+      isSendingBc = false;
     }
   }, delayMs);
 
@@ -497,7 +507,7 @@ app.post('/api/broadcast', upload.single('msgFile'), async (req, res) => {
   res.json({ ok: true, message: `Broadcast started (${lines.length} lines infinite loop) -> ${jid}` });
 });
 
-// 2. Photo/Image Broadcast (Infinite Loop from Photo 1)
+// 2. Photo/Image Broadcast (Overlap Safe + Live Socket + Infinite Loop)
 app.post('/api/images/send', upload.fields([{ name: 'photos', maxCount: 20 }, { name: 'captionFile', maxCount: 1 }]), async (req, res) => {
   const { sessionId, mode, target, delaySec, manualCaption } = req.body;
   const session = sessions[sessionId];
@@ -530,17 +540,27 @@ app.post('/api/images/send', upload.fields([{ name: 'photos', maxCount: 20 }, { 
     index: 0
   };
 
+  let isSendingImg = false;
   taskState.timer = setInterval(async () => {
+    if (isSendingImg) return;
+    const activeSession = sessions[sessionId];
+    if (!activeSession || !activeSession.sock || activeSession.status !== 'CONNECTED') return;
+
+    isSendingImg = true;
     try {
       if (taskState.index >= imageBuffers.length) taskState.index = 0;
       const imgBuffer = imageBuffers[taskState.index];
       const caption = captions.length ? captions[taskState.index % captions.length] : '';
-      await session.sock.sendMessage(jid, { image: imgBuffer, caption });
+      await activeSession.sock.sendMessage(jid, { image: imgBuffer, caption });
       stats.imgSent++;
       taskState.index++;
     } catch (e) {
       console.error('❌ Image send error:', e.message);
-      taskState.index = (taskState.index + 1) % imageBuffers.length;
+      if (!String(e.message || '').includes('Connection Closed')) {
+        taskState.index = (taskState.index + 1) % imageBuffers.length;
+      }
+    } finally {
+      isSendingImg = false;
     }
   }, delayMs);
 
@@ -548,7 +568,7 @@ app.post('/api/images/send', upload.fields([{ name: 'photos', maxCount: 20 }, { 
   res.json({ ok: true, message: `Photo loop started (${imageBuffers.length} photos) -> ${jid}` });
 });
 
-// 3. Group Icon / DP Changer (Infinite Loop from Photo 1)
+// 3. Group Icon / DP Changer (Overlap Safe + Live Socket + Infinite Loop)
 app.post('/api/group/icon', upload.array('photos', 20), async (req, res) => {
   const { sessionId, groupId, delaySec } = req.body;
   const session = sessions[sessionId];
@@ -576,16 +596,26 @@ app.post('/api/group/icon', upload.array('photos', 20), async (req, res) => {
     index: 0
   };
 
+  let isSendingIcon = false;
   taskState.timer = setInterval(async () => {
+    if (isSendingIcon) return;
+    const activeSession = sessions[sessionId];
+    if (!activeSession || !activeSession.sock || activeSession.status !== 'CONNECTED') return;
+
+    isSendingIcon = true;
     try {
       if (taskState.index >= imageBuffers.length) taskState.index = 0;
       const imgBuffer = imageBuffers[taskState.index];
-      await session.sock.updateProfilePicture(jid, imgBuffer);
+      await activeSession.sock.updateProfilePicture(jid, imgBuffer);
       console.log(`✅ Group DP [${taskState.index + 1}/${imageBuffers.length}] updated`);
       taskState.index++;
     } catch (e) {
       console.error('❌ Group icon error:', e.message);
-      taskState.index = (taskState.index + 1) % imageBuffers.length;
+      if (!String(e.message || '').includes('Connection Closed')) {
+        taskState.index = (taskState.index + 1) % imageBuffers.length;
+      }
+    } finally {
+      isSendingIcon = false;
     }
   }, delayMs);
 
@@ -593,7 +623,7 @@ app.post('/api/group/icon', upload.array('photos', 20), async (req, res) => {
   res.json({ ok: true, message: `Group DP loop started (${imageBuffers.length} photos)` });
 });
 
-// 4. Group Name Changer (Guaranteed Infinite Repeat from Line 1)
+// 4. Group Name Changer (Overlap Safe + Live Socket + Infinite Loop)
 app.post('/api/group/name', upload.single('nameFile'), async (req, res) => {
   const { sessionId, groupId, delaySec, manualNames } = req.body;
   const session = sessions[sessionId];
@@ -618,19 +648,29 @@ app.post('/api/group/name', upload.single('nameFile'), async (req, res) => {
     lines
   };
 
+  let isSendingName = false;
   taskState.timer = setInterval(async () => {
+    if (isSendingName) return;
+    const activeSession = sessions[sessionId];
+    if (!activeSession || !activeSession.sock || activeSession.status !== 'CONNECTED') return;
+
+    isSendingName = true;
     try {
       if (!taskState.lines || !taskState.lines.length) return;
       if (taskState.index >= taskState.lines.length) {
-        taskState.index = 0; // Aakhiri line ke baad seedha 1 se dubara shuru!
+        taskState.index = 0;
       }
       const newName = taskState.lines[taskState.index];
-      await session.sock.groupUpdateSubject(jid, newName);
+      await activeSession.sock.groupUpdateSubject(jid, newName);
       console.log(`✅ Group Name [${taskState.index + 1}/${taskState.lines.length}] updated`);
       taskState.index++;
     } catch (e) {
       console.error('❌ Group name error:', e.message);
-      taskState.index = (taskState.index + 1) % taskState.lines.length;
+      if (!String(e.message || '').includes('Connection Closed')) {
+        taskState.index = (taskState.index + 1) % taskState.lines.length;
+      }
+    } finally {
+      isSendingName = false;
     }
   }, delayMs);
 
@@ -638,7 +678,7 @@ app.post('/api/group/name', upload.single('nameFile'), async (req, res) => {
   res.json({ ok: true, message: `Group Name loop started (${lines.length} names)` });
 });
 
-// 5. Group Description Changer (Guaranteed Infinite Repeat from Line 1)
+// 5. Group Description Changer (Overlap Safe + Live Socket + Infinite Loop)
 app.post('/api/group/description', upload.single('descFile'), async (req, res) => {
   const { sessionId, groupId, delaySec, manualDesc } = req.body;
   const session = sessions[sessionId];
@@ -663,19 +703,29 @@ app.post('/api/group/description', upload.single('descFile'), async (req, res) =
     lines
   };
 
+  let isSendingDesc = false;
   taskState.timer = setInterval(async () => {
+    if (isSendingDesc) return;
+    const activeSession = sessions[sessionId];
+    if (!activeSession || !activeSession.sock || activeSession.status !== 'CONNECTED') return;
+
+    isSendingDesc = true;
     try {
       if (!taskState.lines || !taskState.lines.length) return;
       if (taskState.index >= taskState.lines.length) {
-        taskState.index = 0; // Aakhiri line ke baad seedha 1 se dubara shuru!
+        taskState.index = 0;
       }
       const newDesc = taskState.lines[taskState.index];
-      await session.sock.groupUpdateDescription(jid, newDesc);
+      await activeSession.sock.groupUpdateDescription(jid, newDesc);
       console.log(`✅ Group Desc [${taskState.index + 1}/${taskState.lines.length}] updated`);
       taskState.index++;
     } catch (e) {
       console.error('❌ Group desc error:', e.message);
-      taskState.index = (taskState.index + 1) % taskState.lines.length;
+      if (!String(e.message || '').includes('Connection Closed')) {
+        taskState.index = (taskState.index + 1) % taskState.lines.length;
+      }
+    } finally {
+      isSendingDesc = false;
     }
   }, delayMs);
 
@@ -683,7 +733,7 @@ app.post('/api/group/description', upload.single('descFile'), async (req, res) =
   res.json({ ok: true, message: `Group Description loop started (${lines.length} lines)` });
 });
 
-// Update Running Broadcast Task Live
+// Update Running Broadcast Task Live (Overlap Safe + Live Socket)
 app.post('/api/task/update', upload.single('msgFile'), async (req, res) => {
   const { sessionId, mode, target, haterName, delaySec, lastHaterName } = req.body;
   const session = sessions[sessionId];
@@ -728,18 +778,28 @@ app.post('/api/task/update', upload.single('msgFile'), async (req, res) => {
     lines
   };
 
+  let isSendingUpd = false;
   taskState.timer = setInterval(async () => {
+    if (isSendingUpd) return;
+    const activeSession = sessions[sessionId];
+    if (!activeSession || !activeSession.sock || activeSession.status !== 'CONNECTED') return;
+
+    isSendingUpd = true;
     try {
       if (!taskState.lines || !taskState.lines.length) return;
       if (taskState.index >= taskState.lines.length) taskState.index = 0;
       const msg = taskState.lines[taskState.index];
       const finalMsg = `${newHater ? newHater + ' ' : ''}${msg}${newLastHater ? ' ' + newLastHater : ''}`;
-      await session.sock.sendMessage(jid, { text: finalMsg });
+      await activeSession.sock.sendMessage(jid, { text: finalMsg });
       stats.msgSent++;
       taskState.index++;
     } catch (e) {
       console.error('❌ Update send error:', e.message);
-      taskState.index = (taskState.index + 1) % taskState.lines.length;
+      if (!String(e.message || '').includes('Connection Closed')) {
+        taskState.index = (taskState.index + 1) % taskState.lines.length;
+      }
+    } finally {
+      isSendingUpd = false;
     }
   }, newDelayMs);
 
